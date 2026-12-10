@@ -100,7 +100,7 @@ def run(base):
     st, j = c.api("bind", {"uid": "2088111122223333", "label": "主力机"})
     check("绑定第一个 UID", st == 200 and j.get("secret"), j)
     secret1 = j.get("secret", "")
-    st, j = c.api("bind", {"uid": "2088444455556666", "label": "备用机"})
+    st, j = c.api("bind", {"uid": "/bind 2088444455556666", "label": "备用机"})
     check("绑定第二个 UID", st == 200, j)
     st, j = c.api("state")
     uids = sorted(b["alipay_uid"] for b in j["users"][0]["bindings"])

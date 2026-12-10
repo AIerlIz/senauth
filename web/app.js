@@ -38,6 +38,10 @@
   function fmtIso(ts) { var d = new Date(ts * 1000); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
   function fmtIp(ip) { var s = String(ip || '—'); return s.length > 22 ? s.slice(0, 12) + '…' + s.slice(-4) : s; }
   function mask(v) { return v.length > 16 ? v.slice(0, 10) + '…' + v.slice(-4) : v; }
+  function extractUid(raw) {
+    var m = String(raw || '').match(/(\d{15,20})/);
+    return m ? m[1] : '';
+  }
   function maskUid(uid) {
     var d = String(uid);
     if (d.length <= 8) return '•••• ' + d.slice(-2);
@@ -151,8 +155,8 @@
               '<input id="sheetLabel" autocomplete="off" aria-label="设备备注" placeholder="设备备注（可选，如 主力机）"></div>',
       confirm: '添加 UID',
       onOk: function (ov) {
-        var uid = $('#sheetUid', ov).value.trim(), label = $('#sheetLabel', ov).value.trim();
-        if (!/^\d{15,20}$/.test(uid)) { $('#sheetErr', ov).textContent = 'UID 应为 15–20 位数字'; $('#sheetUid', ov).focus(); return false; }
+        var uid = extractUid($('#sheetUid', ov).value), label = $('#sheetLabel', ov).value.trim();
+        if (!uid) { $('#sheetErr', ov).textContent = '没找到 15–20 位 UID，粘贴 /bind 2088… 也可以'; $('#sheetUid', ov).focus(); return false; }
         var owner = ($('#sheetUser', ov) || {}).value; return api('bind', { uid: uid, label: label, user_id: owner ? Number(owner) : undefined }).then(function (j) { if (j.secret) lastIssued = j.secret; return loadState(); });
       }
     });

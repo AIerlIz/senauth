@@ -114,7 +114,7 @@ def main():
         cdp.js("document.querySelector('#sheetUid').value='123'")
         cdp.js("document.querySelector('[data-sheet=ok]').click()")
         check("非法 UID 就地报错", cdp.wait("document.querySelector('#sheetErr').textContent.includes('15')"))
-        cdp.js("document.querySelector('#sheetUid').value='2088000000000003'; document.querySelector('#sheetLabel').value='测试机'")
+        cdp.js("document.querySelector('#sheetUid').value='/bind 2088000000000003'; document.querySelector('#sheetLabel').value='测试机'")
         cdp.js("document.querySelector('[data-sheet=ok]').click()")
         check("合法 UID 添加后以打码形式出现", cdp.wait("document.body.innerText.includes('••••') && !document.querySelector('.sheet-overlay')", 8))
         cdp.js("document.querySelectorAll('[data-act=reveal-uid]')[0].click()")

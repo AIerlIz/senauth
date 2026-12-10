@@ -721,7 +721,11 @@ func (s *Server) admin(r *http.Request, path string, body []byte, ip string, not
 	case "state":
 		return s.state(ip)
 	case "bind":
-		uid, _ := payload["uid"].(string)
+		rawUID, _ := payload["uid"].(string)
+		uid := ""
+		if m := regexp.MustCompile(`\d{15,20}`).FindString(rawUID); m != "" { uid = m } else {
+			return resp{400, map[string]any{"code": 400, "msg": "UID 应为 15–20 位数字（可以带 /bind 前缀）"}, nil, ""}
+		}
 		label, _ := payload["label"].(string)
 		var owner *int64
 		if v, ok := payload["user_id"].(float64); ok { id := int64(v); owner = &id }
