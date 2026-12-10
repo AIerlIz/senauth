@@ -56,9 +56,13 @@ jobs:
       - name: compute tags
         id: tags
         run: |
-          TAGS="ghcr.io/${GITHUB_REPOSITORY}:latest,ghcr.io/${GITHUB_REPOSITORY}:${GITHUB_SHA::12}"
+          REPO_LC="${GITHUB_REPOSITORY,,}"
+          SHA_SHORT="${GITHUB_SHA::12}"
+          TAGS="ghcr.io/${REPO_LC}:latest,ghcr.io/${REPO_LC}:${SHA_SHORT}"
           if [ -n "${{ vars.DOCKERHUB_USERNAME }}" ]; then
-            TAGS="$TAGS,docker.io/${{ vars.DOCKERHUB_USERNAME }}/senauth:latest,docker.io/${{ vars.DOCKERHUB_USERNAME }}/senauth:${GITHUB_SHA::12}"
+            DH_LC="${{ vars.DOCKERHUB_USERNAME }}"
+            DH_LC="${DH_LC,,}"
+            TAGS="$TAGS,docker.io/${DH_LC}/senauth:latest,docker.io/${DH_LC}/senauth:${SHA_SHORT}"
           fi
           echo "list=$TAGS" >> "$GITHUB_OUTPUT"
 
