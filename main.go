@@ -291,6 +291,11 @@ func (s *Store) issueSecret(userID int64, note string) (string, error) {
 	return sec, err
 }
 
+func (s *Store) setSecretNote(sec, note string) {
+	if len(note) > 32 { note = note[:32] }
+	_, _ = s.db.Exec("UPDATE secrets SET note=? WHERE secret=?", note, sec)
+}
+
 func (s *Store) revokeSecret(sec string) (bool, error) {
 	res, err := s.db.Exec("UPDATE secrets SET status=1 WHERE secret=?", sec)
 	if err != nil { return false, err }
@@ -806,6 +811,11 @@ func (s *Server) admin(r *http.Request, path string, body []byte, ip string, not
 		sec, err := s.store.issueSecret(uid, note)
 		if err != nil { return resp{500, map[string]any{"code": 500, "msg": err.Error()}, nil, ""} }
 		return resp{200, map[string]any{"code": 200, "secret": sec, "user_id": uid}, nil, ""}
+	case "secret-note":
+		sec, _ := payload["secret"].(string)
+		note, _ := payload["note"].(string)
+		s.store.setSecretNote(sec, strings.TrimSpace(note))
+		return ok()
 	case "revoke":
 		sec, _ := payload["secret"].(string)
 		okRev, _ := s.store.revokeSecret(sec)

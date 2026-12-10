@@ -366,3 +366,8 @@ body.sheet-open { overflow: hidden; }
 .uid-del .icon { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.8; }
 .row-add { width: 100%; min-height: 44px; margin-top: 8px; border-radius: 12px; background: var(--color-surface-2); color: var(--color-text); font-size: var(--text-sm); font-weight: 500; }
 .row-add:active { filter: brightness(.97); }
+.dev-name-btn { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; }
+.dev-name-btn .icon { width: 13px; height: 13px; stroke: var(--color-muted); fill: none; stroke-width: 1.8; flex: none; }
+.secret-line { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+.secret-line .secret-copy { flex: 1; min-width: 0; margin-top: 0; }
+.secret-line .secret-del { flex: none; }

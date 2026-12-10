@@ -301,11 +301,13 @@
       }).join('') || '<p class="hint">还没有绑定 UID。</p>';
 
       return '<section class="tile tile--wide">' +
-        '<div class="tile-head"><div class="dev-head"><span class="dev-name">' + esc(name) + '</span>' +
+        '<div class="tile-head">' +
+        '<button class="dev-name-btn" data-act="rename-secret" data-secret="' + esc(sec.secret) + '" data-name="' + esc(name) + '" aria-label="修改设备名称">' +
+        '<span class="dev-name">' + esc(name) + '</span>' + icon('edit') + '</button>' +
         '<span class="status"' + off + '>' + pill + '</span></div>' +
-        '<button class="secret-del" data-act="revoke" data-secret="' + esc(sec.secret) + '" data-label="' + esc(name) + '" data-count="' + binds.length + '" aria-label="删除这台设备">' + icon('trash') + '</button></div>' +
-        '<button class="secret-copy" data-act="copy" data-value="' + esc(sec.secret) + '" aria-label="复制 Secret" title="点击复制">' +
+        '<div class="secret-line"><button class="secret-copy" data-act="copy" data-value="' + esc(sec.secret) + '" aria-label="复制 Secret" title="点击复制">' +
         icon('copy') + '<span class="secret-val">' + esc(mask(sec.secret)) + '</span></button>' +
+        '<button class="secret-del" data-act="revoke" data-secret="' + esc(sec.secret) + '" data-label="' + esc(name) + '" data-count="' + binds.length + '" aria-label="删除这台设备">' + icon('trash') + '</button></div>' +
         '<span class="meta">' + (sec.last_used_at ? '最近使用 ' + ago(sec.last_used_at) : '创建 ' + fmtIso(sec.created_at)) + '</span>' +
         '<div style="margin-top:10px">' + uidRows + '</div>' +
         '<button class="row-add" data-act="bind" data-secret="' + esc(sec.secret) + '">＋ 添加 UID</button>' +
@@ -496,6 +498,18 @@
           var name = $('#labelInput', ov).value.trim();
           if (!name) { $('#sheetErr', ov).textContent = '备注不能为空'; return false; }
           return api('bind', { uid: luid, label: name }).then(function () { toast('备注已更新', 'ok'); return loadState(); });
+        } });
+      return;
+    }
+    if (act === 'rename-secret') {
+      var rsec = el.dataset.secret, rname = el.dataset.name || '';
+      openSheet({ title: '设备名称', desc: '只影响后台显示和日志里的设备标识。',
+        fields: '<div class="fields"><input id="devName" maxlength="12" autocomplete="off" aria-label="设备名称" placeholder="如 主力机" value="' + esc(rname) + '"></div>',
+        confirm: '保存',
+        onOk: function (ov) {
+          var name = $('#devName', ov).value.trim();
+          if (!name) { $('#sheetErr', ov).textContent = '名称不能为空'; return false; }
+          return api('secret-note', { secret: rsec, note: name }).then(function () { toast('设备名称已更新', 'ok'); return loadState(); });
         } });
       return;
     }
