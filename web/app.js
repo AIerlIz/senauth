@@ -1,0 +1,425 @@
+/* 森 · 授权后台（Bento 单页版） */
+(function () {
+  'use strict';
+  var TOKEN_KEY = 'sen_admin_token';
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+
+  var token = localStorage.getItem(TOKEN_KEY) || '';
+  var qs = new URLSearchParams(location.search);
+  if (qs.get('token')) {
+    token = qs.get('token');
+    localStorage.setItem(TOKEN_KEY, token);
+    qs.delete('token');
+    history.replaceState({}, '', location.pathname + (qs.toString() ? '?' + qs : ''));
+  }
+
+  var data = null, settings = null, lastIssued = '', lastAuthTs = 0;
+  var revealedUids = {};
+  var fetchedAt = 0, lastError = '', inflight = 0;
+  var ticker = null, autoTimer = null, settingsLoading = false;
+  var sheetOpen = false, lastFocus = null, initialized = null, minLen = 6;
+
+  var ICONS = {
+    gear: 'ic-tabler-settings-outline', copy: 'ic-tabler-copy-outline', check: 'ic-tabler-check-outline',
+    eye: 'ic-tabler-eye-outline', eyeOff: 'ic-tabler-eye-off-outline', x: 'ic-tabler-x-outline',
+    alert: 'ic-tabler-alert-triangle-outline', plus: 'ic-tabler-plus-outline',
+    chev: 'ic-tabler-chevron-right-outline', edit: 'ic-tabler-pencil-outline', refresh: 'ic-tabler-refresh-outline'
+  };
+  function icon(name, cls) {
+    return '<svg class="icon ' + (cls || '') + '" aria-hidden="true"><use href="/admin/assets/icons.svg#' + ICONS[name] + '"></use></svg>';
+  }
+
+  /* ---------------------------------------------------------- 工具 */
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function fmtClock(ts) { var d = new Date(ts * 1000); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+  function fmtIso(ts) { var d = new Date(ts * 1000); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function fmtIp(ip) { var s = String(ip || '—'); return s.length > 22 ? s.slice(0, 12) + '…' + s.slice(-4) : s; }
+  function mask(v) { return v.length > 16 ? v.slice(0, 10) + '…' + v.slice(-4) : v; }
+  function maskUid(uid) {
+    var d = String(uid);
+    if (d.length <= 8) return '•••• ' + d.slice(-2);
+    return d.slice(0, 4) + ' •••• •••• ' + d.slice(-4);
+  }
+  function ago(ts) { if (!ts) return '还没有'; var s = Math.max(0, Math.floor(Date.now() / 1000 - ts)); if (s < 60) return s + ' 秒前'; if (s < 3600) return Math.floor(s / 60) + ' 分钟前'; if (s < 86400) return Math.floor(s / 3600) + ' 小时前'; return Math.floor(s / 86400) + ' 天前'; }
+  function uptime(sec) { var d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60); if (d) return d + 'd ' + pad(h) + 'h'; if (h) return h + 'h ' + pad(m) + 'm'; return Math.max(1, m) + 'm'; }
+  function toast(msg, kind) { var t = $('#toast'); t.textContent = msg; t.className = 'toast show' + (kind ? ' ' + kind : ''); clearTimeout(toast._t); toast._t = setTimeout(function () { t.className = 'toast'; }, 2400); }
+  function copy(text) {
+    function done() { toast('已复制', 'ok'); }
+    function fb() { var ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (e) { toast('复制失败', 'err'); } document.body.removeChild(ta); }
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(done, fb); else fb();
+  }
+
+  /* ---------------------------------------------------------- 请求 */
+  function api(act, body) {
+    inflight++;
+    return fetch('/admin/api/' + act, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Admin-Token': token }, body: JSON.stringify(body || {}) })
+      .then(function (r) { if (r.status === 401) throw new Error('口令无效'); return r.json().then(function (j) { if (!j || j.code !== 200) throw new Error((j && j.msg) || '请求失败'); return j; }); })
+      .catch(function (e) { if (e instanceof TypeError) lastError = '网络不通，检查服务是否在线'; throw e; })
+      .finally(function () { inflight--; var b = $('#refreshBtn'); if (b) b.classList.toggle('spin', inflight > 0); });
+  }
+  function loadState() {
+    return api('state', {}).then(function (j) { data = j; fetchedAt = Date.now(); lastError = ''; render(); return j; })
+      .catch(function (e) {
+        if (e.message === '口令无效') { token = ''; localStorage.removeItem(TOKEN_KEY); data = null; render(); }
+        else { lastError = e.message || '加载失败'; render(); }
+      });
+  }
+  function loadSettings() {
+    if (settingsLoading) return Promise.resolve(settings);
+    settingsLoading = true;
+    return api('settings', {}).then(function (j) { settings = j.settings; return j; })
+      .finally(function () { settingsLoading = false; });
+  }
+
+  /* ---------------------------------------------------------- 路由 */
+  var ROUTES = { '/admin': 'overview', '/admin/settings': 'settings' };
+  function route() {
+    var p = location.pathname.replace(/\/+$/, '') || '/admin';
+    if (p === '/admin/account' || p === '/admin/logs') { history.replaceState({}, '', '/admin'); p = '/admin'; }
+    return ROUTES[p] || 'overview';
+  }
+  function go(path) { if (path === location.pathname) return; history.pushState({}, '', path); closeSheet(true); render(); }
+
+  /* ---------------------------------------------------------- 弹层 */
+  function ensureRoot() { var r = $('#sheet-root'); if (!r) { r = document.createElement('div'); r.id = 'sheet-root'; document.body.appendChild(r); } return r; }
+  function closeSheet(immediate) {
+    var root = $('#sheet-root'); if (!root || !root.firstChild) return;
+    var ov = root.firstChild; ov.dataset.open = '0'; sheetOpen = false;
+    var rm = function () { root.innerHTML = ''; };
+    if (immediate) rm(); else setTimeout(rm, 260);
+    if (lastFocus) { try { lastFocus.focus(); } catch (e) {} lastFocus = null; }
+  }
+  function openSheet(opts) {
+    lastFocus = document.activeElement;
+    var root = ensureRoot();
+    root.innerHTML = '<div class="sheet-overlay" data-open="0" role="dialog" aria-modal="true" aria-label="' + esc(opts.title) + '">' +
+      '<div class="sheet"><div class="sheet-grab"></div><h2>' + esc(opts.title) + '</h2>' +
+      (opts.desc ? '<p>' + esc(opts.desc) + '</p>' : '') + (opts.fields || '') +
+      '<div class="err" id="sheetErr"></div><div class="sheet-actions">' +
+      '<button class="btn btn--ghost" data-sheet="cancel">' + esc(opts.cancel || '取消') + '</button>' +
+      '<button class="btn ' + (opts.danger ? 'btn--danger' : 'btn--primary') + '" data-sheet="ok">' + esc(opts.confirm || '确定') + '</button>' +
+      '</div></div></div>';
+    var ov = root.firstChild; sheetOpen = true;
+    requestAnimationFrame(function () { ov.dataset.open = '1'; });
+    var fi = $('input', ov); (fi || $('[data-sheet="ok"]', ov)).focus();
+    return new Promise(function (resolve) {
+      function finish(ok) { closeSheet(); resolve(ok); }
+      ov.addEventListener('click', function (e) {
+        if (e.target === ov) return finish(false);
+        var t = e.target.closest('[data-sheet]'); if (!t) return;
+        if (t.dataset.sheet === 'cancel') return finish(false);
+        if (opts.onOk) {
+          var res = opts.onOk(ov);
+          if (res === false) return;
+          if (res && typeof res.then === 'function') {
+            t.disabled = true; t.textContent = '处理中…';
+            res.then(function () { finish(true); }, function (err) { t.disabled = false; t.textContent = opts.confirm || '确定'; $('#sheetErr', ov).textContent = err.message || '失败'; });
+            return;
+          }
+        }
+        finish(true);
+      });
+      ov.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+        if (e.key === 'Tab') {
+          var f = $$('button, input, [href]', ov).filter(function (el) { return !el.disabled; }); if (!f.length) return;
+          var first = f[0], last = f[f.length - 1];
+          if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+          else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+        }
+      });
+    });
+  }
+  function confirmSheet(o) { return openSheet(o); }
+
+  function userSelect(id) {
+    var users = (data && data.users) || [];
+    if (users.length < 2) return '<input type="hidden" id="' + id + '" value="' + (users[0] ? users[0].id : '') + '">';
+    return '<label class="sr-only" for="' + id + '">归属账号</label><select id="' + id + '" aria-label="归属账号">' +
+      users.map(function (u) { return '<option value="' + u.id + '">' + esc(u.display_name || ('账号 ' + u.id)) + '</option>'; }).join('') +
+      '</select>';
+  }
+
+  function bindSheet() {
+    return openSheet({
+      title: '添加支付宝 UID', desc: '一个账号可以绑多个支付宝号；第一次添加会自动发一个 Secret。',
+      fields: '<div class="fields">' + userSelect('sheetUser') +
+              '<input id="sheetUid" inputmode="numeric" autocomplete="off" aria-label="支付宝 UID" placeholder="16 位支付宝 UID">' +
+              '<input id="sheetLabel" autocomplete="off" aria-label="设备备注" placeholder="设备备注（可选，如 主力机）"></div>',
+      confirm: '添加 UID',
+      onOk: function (ov) {
+        var uid = $('#sheetUid', ov).value.trim(), label = $('#sheetLabel', ov).value.trim();
+        if (!/^\d{15,20}$/.test(uid)) { $('#sheetErr', ov).textContent = 'UID 应为 15–20 位数字'; $('#sheetUid', ov).focus(); return false; }
+        var owner = ($('#sheetUser', ov) || {}).value; return api('bind', { uid: uid, label: label, user_id: owner ? Number(owner) : undefined }).then(function (j) { if (j.secret) lastIssued = j.secret; return loadState(); });
+      }
+    });
+  }
+  function secretSheet() {
+    if (!data.users.length) return;
+    return openSheet({
+      title: '新增 Secret', desc: '给另一台设备用。生成后只显示一次，记得马上复制到模块里。',
+      fields: '<div class="fields">' + userSelect('secretUser') + '</div>',
+      confirm: '生成 Secret',
+      onOk: function (ov) {
+        var owner = Number($('#secretUser', ov).value) || data.users[0].id;
+        return api('secret', { user_id: owner }).then(function (j) { lastIssued = j.secret; return loadState(); });
+      }
+    });
+  }
+
+  /* ---------------------------------------------------------- 顶栏 */
+  function renderAppbar(r) {
+    var ab = $('#appbar');
+    if (r === 'settings') {
+      ab.innerHTML = '<a class="back" href="/admin" data-link>← 概览</a><div class="eyebrow">SEN AUTH</div>' +
+        '<div class="ab-row"><h1>设置</h1><span class="status">运行中</span></div>';
+    } else {
+      var binds = ((data && data.users[0] && data.users[0].bindings) || []).length;
+      ab.innerHTML = '<div class="eyebrow">SEN AUTH</div><div class="ab-row"><h1>概览</h1>' +
+        '<div class="head-actions"><a class="nav-btn" href="/admin/settings" data-link aria-label="设置">' + icon('gear') + '</a></div></div>';
+    }
+    ab.hidden = false;
+  }
+
+  function banner() { return lastError ? '<div class="banner">' + icon('alert') + '<span>' + esc(lastError) + '</span><button data-act="retry">重试</button></div>' : ''; }
+  function freshText() { if (!fetchedAt) return '加载中…'; var s = Math.max(0, Math.round((Date.now() - fetchedAt) / 1000)); return s < 2 ? '刚刚更新' : '更新于 ' + s + ' 秒前'; }
+  function lastAuth() { var rows = ((data && data.log) || []).filter(function (x) { return x.path.indexOf('/auth/') >= 0; }); return rows[0] || null; }
+
+  /* ---------------------------------------------------------- 概览 */
+  function viewOverview() {
+    var svc = data.service;
+    var last = lastAuth();
+    lastAuthTs = last ? last.ts : 0;
+    var users = data.users || [];
+    var anyBinding = users.some(function (u) { return (u.bindings || []).length; });
+
+    var tiles = users.map(function (u, idx) {
+      var binds = u.bindings || [];
+      var secrets = (u.secrets || []).filter(function (x) { return x.status === 0; });
+      var head = '<div class="tile-head"><button class="name-btn" data-act="rename" data-name="' + esc(u.display_name || '') + '" data-uid="' + u.id + '" aria-label="修改账号名称">' +
+        '<span class="who-name" style="font-size:22px">' + esc(u.display_name || ('账号 ' + u.id)) + '</span>' + icon('edit') + '</button>' +
+        '<span class="status"' + (binds.length ? '' : ' data-off') + '>' + (binds.length ? '已授权' : '未绑定') + '</span></div>';
+      var sub = idx === 0 ? '<p class="who-sub">最近校验 ' + (last ? fmtClock(last.ts) : '等待客户端') +
+        ' · <span id="countdown">复核 —</span></p>' : '<p class="who-sub">' + (binds.length ? '可独立登录' : '还没有绑定 UID') + '</p>';
+      var uidRows = binds.map(function (b) {
+        var show = !!revealedUids[b.alipay_uid];
+        return '<div class="uid"><button class="uid-val mono" data-act="reveal-uid" data-uid="' + esc(b.alipay_uid) + '" aria-pressed="' + show + '" title="点击' + (show ? '隐藏' : '显示') + '完整 UID">' +
+          esc(show ? b.alipay_uid : maskUid(b.alipay_uid)) + '</button>' +
+          '<span class="tag">' + esc(b.label && b.label !== b.alipay_uid ? b.label : '支付宝') + '</span>' +
+          '<button class="act" data-act="unbind" data-uid="' + esc(b.alipay_uid) + '">解绑</button></div>';
+      }).join('') || '<p class="hint">还没有 UID，点下方「＋UID」添加。</p>';
+      var secRows = secrets.map(function (x) {
+        return '<div class="secret-row"><div class="m"><span class="secret-val">' + esc(mask(x.secret)) + '</span>' +
+          '<span class="meta">' + (x.last_used_at ? '最近使用 ' + ago(x.last_used_at) : '创建 ' + fmtIso(x.created_at)) + '</span></div>' +
+          '<button class="icon-btn" data-act="copy" data-value="' + esc(x.secret) + '" aria-label="复制 Secret">' + icon('copy') + '</button></div>';
+      }).join('') || '<p class="hint">还没有 Secret，点下方「＋Secret」生成。</p>';
+      return '<section class="tile tile--wide">' + head + sub + '<div style="margin-top:12px">' + uidRows + '</div>' +
+        '<div class="secret-block"><span class="muted">Secret</span>' +
+        '<span class="tag mono">' + secrets.length + ' / 3</span></div>' + secRows + '</section>';
+    }).join('');
+
+    var stats = '<div class="stats-row">' +
+      '<section class="tile tile--stat"><b>' + svc.requests + '</b><span>今日校验</span></section>' +
+      '<section class="tile tile--stat"><b>' + svc.failed + '</b><span>失败</span></section>' +
+      '<section class="tile tile--stat"><b>' + (svc.p50 || 0) + '<small>ms</small></b><span>中位延迟</span></section>' +
+      '</div>';
+
+    var reveal = lastIssued ? '<div class="reveal" style="margin-top:12px"><div class="reveal-head"><b>新 Secret（只显示一次）</b>' +
+      '<button class="icon-btn" data-act="dismiss-secret" aria-label="关闭">' + icon('x') + '</button></div>' +
+      '<code>' + esc(lastIssued) + '</code><button class="btn btn--primary" data-act="copy" data-value="' + esc(lastIssued) + '">复制</button></div>' : '';
+
+    if (!anyBinding) {
+      return banner() + '<div class="grid"><section class="tile tile--wide"><div class="tile-head"><h2>当前账号</h2><span class="status" data-off>未绑定</span></div><h2>还没有绑定</h2>' +
+        '<p class="who-sub">添加第一个支付宝 UID，服务端会自动发一个 Secret。</p>' +
+        '<button class="cta" style="margin-top:20px" data-act="bind">添加支付宝 UID</button></section></div>';
+    }
+    return banner() + '<div class="fresh" style="margin-bottom:8px">' + freshText() + '</div>' +
+      '<div class="grid">' + tiles + stats + '</div>' + reveal +
+      '<div class="actionbar"><button class="ghost" data-act="secret">＋Secret</button>' +
+      '<button class="cta" data-act="bind">＋UID</button></div>';
+  }
+
+  /* ---------------------------------------------------------- 设置 */
+  function viewSettings() {
+    if (!settings) return '<div class="empty"><span class="spinner"></span>加载设置…</div>';
+    var svc = data.service, st = settings;
+    return banner() +
+      '<div class="grid">' +
+      '<section class="tile tile--wide"><div class="tile-head"><h2>口令</h2></div>' +
+        '<button class="row" data-act="password"><span class="m">修改后台口令<span class="s">至少 ' + minLen + ' 位 · 修改后其他设备需重新登录</span></span>' + icon('chev', 'chev') + '</button>' +
+        '<button class="row" data-act="logout"><span class="m">退出登录<span class="s">撤销当前浏览器会话</span></span>' + icon('chev', 'chev') + '</button>' +
+      '</section>' +
+      '<section class="tile tile--wide"><div class="tile-head"><h2>运行</h2></div>' +
+        '<div class="row"><span class="m">记录请求日志<span class="s">保留 30 天 · 用于复核与排查</span></span>' +
+          '<button class="switch" role="switch" aria-checked="' + (!!st.log_requests) + '" aria-label="记录请求日志"></button></div>' +
+        '<button class="row danger" data-act="restart"><span class="m">重启授权服务<span class="s">客户端会自动重连</span></span></button>' +
+      '</section>' +
+      '<section class="tile tile--wide"><div class="tile-head"><h2>关于</h2></div>' +
+        '<div class="row"><span class="m">版本</span><span class="v mono">v' + esc(svc.version) + '</span></div>' +
+        '<div class="row"><span class="m">对外地址</span><span class="v mono">' + esc((svc.public_url || '').replace(/^https?:\/\//, '')) + '</span></div>' +
+        '<div class="row"><span class="m">运行时长</span><span class="v">' + uptime(svc.uptime_s) + '</span></div>' +
+      '</section></div>';
+  }
+
+  function viewGate() {
+    if (initialized === null) return '<div class="empty">加载中…</div>';
+    if (initialized === false) {
+      return '<div class="gate-wrap"><section class="gate"><div class="brand">森 · 授权后台</div>' +
+        '<h2>设置后台口令</h2><p>第一次使用，先设一个只有你知道的口令（至少 ' + minLen + ' 位）。浏览器不会替你记住它。</p>' +
+        '<form id="setupForm"><input id="pw1" type="password" autocomplete="new-password" aria-label="设置口令" placeholder="设置口令" minlength="' + minLen + '" required>' +
+        '<input id="pw2" type="password" autocomplete="new-password" aria-label="再输入一次" placeholder="再输入一次" style="margin-top:10px" minlength="' + minLen + '" required>' +
+        '<div class="field-error" id="gateErr"></div>' +
+        '<button class="btn btn--primary" type="submit">保存并进入</button></form>' +
+        '<p class="hint">忘了口令：在服务器执行 <code>python3 sen_admin.py reset-auth</code>，回到这里重设。</p></section></div>';
+    }
+    return '<div class="gate-wrap"><section class="gate"><div class="brand">森 · 授权后台</div>' +
+      '<h2>输入口令</h2><p>用初始化时设置的口令登录，会话记住 30 天。</p>' +
+      '<form id="gateForm"><input id="adminPw" type="password" autocomplete="current-password" aria-label="后台口令" placeholder="口令" required>' +
+      '<div class="field-error" id="gateErr"></div>' +
+      '<button class="btn btn--primary" type="submit">进入后台</button></form>' +
+      '<p class="hint">连续输错 5 次会锁 60 秒。忘了口令：服务器上 <code>sen_admin.py reset-auth</code> 重设。</p></section></div>';
+  }
+
+  /* ---------------------------------------------------------- 渲染 */
+  function render() {
+    var r = route(), ab = $('#appbar'), view = $('#view');
+    if (!token) { document.body.dataset.gate = '1'; ab.hidden = true; view.innerHTML = viewGate(); var fi = $('#adminPw') || $('#pw1'); if (fi) fi.focus(); return; }
+    if (!data) {
+      ab.hidden = true;
+      view.innerHTML = lastError ? banner() + '<div class="empty">连不上服务</div>' : '<div class="empty"><span class="spinner"></span>加载中…</div>';
+      return;
+    }
+    delete document.body.dataset.gate;
+    renderAppbar(r);
+    if (r === 'settings' && !settings && !settingsLoading) loadSettings().then(render, function () {});
+    view.innerHTML = r === 'settings' ? viewSettings() : viewOverview();
+    view.setAttribute('aria-busy', inflight > 0 ? 'true' : 'false');
+    startTimers(r);
+  }
+
+  function startTimers(r) {
+    clearInterval(ticker); ticker = null;
+    if (r === 'overview') {
+      (function tick() {
+        var el = $('#countdown');
+        if (el) {
+          if (!lastAuthTs) el.textContent = '复核 —';
+          else { var left = Math.max(0, 300 - Math.floor(Date.now() / 1000 - lastAuthTs));
+            el.textContent = left ? '复核 ' + Math.floor(left / 60) + ' 分 ' + pad(left % 60) + ' 秒' : '复核已到期'; }
+        }
+        var f = $('.fresh'); if (f) f.textContent = freshText();
+      })();
+      ticker = setInterval(function () {
+        var el = $('#countdown');
+        if (!el) return;
+        if (!lastAuthTs) el.textContent = '复核 —';
+        else { var left = Math.max(0, 300 - Math.floor(Date.now() / 1000 - lastAuthTs));
+          el.textContent = left ? '复核 ' + Math.floor(left / 60) + ' 分 ' + pad(left % 60) + ' 秒' : '复核已到期'; }
+        var f = $('.fresh'); if (f) f.textContent = freshText();
+      }, 1000);
+    }
+    clearInterval(autoTimer);
+    autoTimer = setInterval(function () { if (token && !document.hidden && !sheetOpen && route() === 'overview') loadState(); }, 15000);
+  }
+
+  /* ---------------------------------------------------------- 动作 */
+  document.addEventListener('click', function (e) {
+    var link = e.target.closest('[data-link]');
+    if (link) { e.preventDefault(); go(link.getAttribute('href')); return; }
+    var swRow = e.target.closest('.switch');
+    if (swRow && settings) {
+      var next = !settings.log_requests;
+      swRow.setAttribute('aria-checked', String(next));
+      api('settings', { log_requests: next }).then(function () { settings.log_requests = next; toast(next ? '已开启请求日志' : '已关闭请求日志', 'ok'); })
+        .catch(function (err) { swRow.setAttribute('aria-checked', String(!next)); toast(err.message, 'err'); });
+      return;
+    }
+    var el = e.target.closest('[data-act]'); if (!el) return;
+    var act = el.dataset.act;
+
+    if (act === 'refresh') { loadState().then(function () { toast('已刷新', 'ok'); }); return; }
+    if (act === 'retry') { loadState(); return; }
+    if (act === 'copy') {
+      copy(el.dataset.value || '');
+      if (el.classList.contains('icon-btn')) { var old = el.innerHTML; el.innerHTML = icon('check'); setTimeout(function () { el.innerHTML = old; }, 1200); }
+      return;
+    }
+    if (act === 'reveal-uid') { revealedUids[el.dataset.uid] = !revealedUids[el.dataset.uid]; render(); return; }
+    if (act === 'dismiss-secret') { lastIssued = ''; render(); return; }
+    if (act === 'bind') { bindSheet().then(function (ok) { if (ok) render(); }); return; }
+    if (act === 'secret') { secretSheet().then(function (ok) { if (ok) render(); }); return; }
+    if (act === 'unbind') {
+      var uid = el.dataset.uid;
+      confirmSheet({ title: '解绑 ' + maskUid(uid) + '？', desc: '这台设备下一次心跳（≤5 分钟）就会失去执行权，其他 UID 不受影响。', confirm: '解绑', danger: true,
+        onOk: function () { return api('unbind', { uid: uid }).then(function () { toast('已解绑', 'ok'); return loadState(); }); } });
+      return;
+    }
+    if (act === 'rename') {
+      var current = el.dataset.name || '', userId = el.dataset.uid;
+      openSheet({ title: '账号名称', desc: '只影响显示，不参与授权判定。',
+        fields: '<div class="fields"><input id="nameInput" maxlength="16" autocomplete="off" aria-label="账号名称" placeholder="给自己起个名字" value="' + esc(current) + '"></div>',
+        confirm: '保存',
+        onOk: function (ov) { var name = $('#nameInput', ov).value.trim(); if (!name) { $('#sheetErr', ov).textContent = '名称不能为空'; return false; } return api('account', { name: name, user_id: Number(userId) }).then(function () { toast('已更新名称', 'ok'); return loadState(); }); } });
+      return;
+    }
+    if (act === 'password') {
+      openSheet({ title: '修改后台口令', desc: '改完其他设备上的会话会失效。',
+        fields: '<div class="fields"><input id="pwCur" type="password" autocomplete="current-password" aria-label="当前口令" placeholder="当前口令">' +
+                '<input id="pwNew" type="password" autocomplete="new-password" aria-label="新口令" placeholder="新口令（至少 ' + minLen + ' 位）">' +
+                '<input id="pwNew2" type="password" autocomplete="new-password" aria-label="再输一次新口令" placeholder="再输一次新口令"></div>',
+        confirm: '保存新口令',
+        onOk: function (ov) {
+          var cur = $('#pwCur', ov).value, nw = $('#pwNew', ov).value, nw2 = $('#pwNew2', ov).value;
+          if (nw.length < minLen) { $('#sheetErr', ov).textContent = '新口令至少 ' + minLen + ' 位'; return false; }
+          if (nw !== nw2) { $('#sheetErr', ov).textContent = '两次输入不一致'; return false; }
+          return api('password', { current: cur, new: nw }).then(function () { toast('口令已更新', 'ok'); });
+        } });
+      return;
+    }
+    if (act === 'logout') {
+      confirmSheet({ title: '退出后台？', desc: '只撤销当前浏览器的会话，服务端口令不变。', confirm: '退出' })
+        .then(function (ok) { if (!ok) return; api('logout', {}).catch(function () {}); token = ''; localStorage.removeItem(TOKEN_KEY); data = null; settings = null; lastIssued = ''; render(); });
+      return;
+    }
+    if (act === 'restart') {
+      confirmSheet({ title: '重启授权服务？', desc: '客户端会短暂断开，随后自动重连；token 不会失效。', confirm: '重启', danger: true,
+        onOk: function () { return api('restart', {}).then(function () { toast('服务正在重启，10 秒后刷新', 'ok'); setTimeout(function () { location.reload(); }, 10000); }); } });
+      return;
+    }
+  });
+
+  function enterApp(session) {
+    token = session; localStorage.setItem(TOKEN_KEY, session);
+    data = null; settings = null;
+    loadState().then(function () { return loadSettings().catch(function () {}); }).catch(function (e) { toast(e.message || '加载失败', 'err'); });
+  }
+  document.addEventListener('submit', function (e) {
+    if (e.target.id === 'gateForm') {
+      e.preventDefault(); var pw = $('#adminPw').value, err = $('#gateErr'); err.textContent = '';
+      api('login', { password: pw }).then(function (j) { if (!j.token) throw new Error('没有拿到会话'); initialized = true; enterApp(j.token); toast('已登录', 'ok'); }).catch(function (e2) { err.textContent = e2.message; });
+    }
+    if (e.target.id === 'setupForm') {
+      e.preventDefault(); var p1 = $('#pw1').value, p2 = $('#pw2').value, err = $('#gateErr'); err.textContent = '';
+      if (p1.length < minLen) { err.textContent = '口令至少 ' + minLen + ' 位'; return; }
+      if (p1 !== p2) { err.textContent = '两次输入不一致'; return; }
+      api('setup', { password: p1 }).then(function (j) { if (!j.token) throw new Error('初始化失败'); initialized = true; enterApp(j.token); toast('后台已初始化', 'ok'); }).catch(function (e2) { err.textContent = e2.message; });
+    }
+  });
+  window.addEventListener('popstate', function () { closeSheet(true); render(); });
+
+  /* ---------------------------------------------------------- 启动 */
+  function authInfo() {
+    return fetch('/admin/api/authinfo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { initialized = !!j.initialized; minLen = j.min_len || 6; })
+      .catch(function () { initialized = true; });
+  }
+  if (!token) { render(); authInfo().then(render); }
+  else {
+    loadState().then(function () { return loadSettings().catch(function () {}); }).catch(function () {});
+    authInfo().then(render);
+  }
+  window.__sen = { route: route, get data() { return data; }, reload: loadState };
+})();

@@ -1,0 +1,24 @@
+services:
+  sen-auth:
+    image: sen-auth:go
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    container_name: sen-auth
+    ports:
+      - "18080:18080"
+    volumes:
+      - ./data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    user: "10001:10001"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/sen", "healthcheck"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

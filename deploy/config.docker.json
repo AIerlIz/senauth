@@ -1,0 +1,19 @@
+{
+  "host": "0.0.0.0",
+  "port": 18080,
+  "db": "/data/sen.db",
+  "allow_plain_http": true,
+  "admin_token": "",
+  "session_ttl_days": 30,
+  "password_min_len": 6,
+  "token_ttl_days": 30,
+  "key_ttl_days": 7,
+  "crypto_key_trials": 64,
+  "log_requests": true,
+  "public_url": "https://sen.aierliz.top:8443",
+  "force_plain_auth": true,
+  "trust_proxy": true,
+  "trusted_proxies": ["127.0.0.1", "::1", "172.16.0.0/12", "192.168.0.0/16"],
+  "web": "/web",
+  "version": "1.0.0"
+}
