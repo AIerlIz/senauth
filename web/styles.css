@@ -293,3 +293,9 @@ body { overscroll-behavior-y: contain; }
 .uid-label::after { content: ""; position: absolute; inset: -8px -6px; }
 .uid-label:hover { color: var(--color-primary); }
 .btn--action { background: var(--color-action); color: var(--color-action-ink); }
+/* 设置页细节 */
+.row { transition: background var(--dur) var(--ease); }
+button.row:hover { background: var(--color-surface-2); }
+button.row:active { background: var(--color-surface-2); }
+.group .status { padding: 4px 8px; }
+.group + .row { border-top: 0; }

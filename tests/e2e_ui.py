@@ -142,6 +142,11 @@ def main():
         print("\n[UI 4] 设置页导航与开关")
         cdp.js("document.querySelector('.nav-btn').click()")
         check("进入设置页", cdp.wait("document.body.innerText.includes('修改后台口令')", 6))
+        check("设置页有导出/清理/重启",
+              cdp.js("['export','cleanup','restart'].every(a=>!!document.querySelector('[data-act='+a+']'))"))
+        cdp.js("document.querySelector('[data-act=cleanup]').click()")
+        check("清理前先确认", cdp.wait("!!document.querySelector('.sheet-overlay')", 5))
+        cdp.js("document.querySelector('[data-sheet=cancel]').click()")
         st1 = cdp.js("document.querySelector('.switch').getAttribute('aria-checked')")
         cdp.js("document.querySelector('.switch').click()")
         check("开关状态翻转", cdp.wait(f"document.querySelector('.switch').getAttribute('aria-checked') !== '{st1}'"))

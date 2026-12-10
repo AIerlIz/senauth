@@ -25,7 +25,7 @@
     eye: 'ic-tabler-eye-outline', eyeOff: 'ic-tabler-eye-off-outline', x: 'ic-tabler-x-outline',
     alert: 'ic-tabler-alert-triangle-outline', plus: 'ic-tabler-plus-outline',
     chev: 'ic-tabler-chevron-right-outline', edit: 'ic-tabler-pencil-outline', refresh: 'ic-tabler-refresh-outline', key: 'ic-tabler-key-outline',
-    back: 'ic-tabler-arrow-left-outline', home: 'ic-tabler-home-outline'
+    back: 'ic-tabler-arrow-left-outline', home: 'ic-tabler-home-outline', download: 'ic-tabler-download-outline'
   };
   function icon(name, cls) {
     return '<svg class="icon ' + (cls || '') + '" aria-hidden="true"><use href="#' + ICONS[name] + '"></use></svg>';
@@ -310,10 +310,12 @@
       '<div class="group"><h3>运行</h3><span class="status">运行中</span></div>' +
         '<div class="row"><span class="m">记录请求日志<span class="s">保留 30 天 · 用于复核与排查</span></span>' +
           '<button class="switch" role="switch" aria-checked="' + (!!st.log_requests) + '" aria-label="记录请求日志"></button></div>' +
+        '<button class="row" data-act="export"><span class="m">导出请求日志<span class="s">CSV · 最近 5000 条</span></span>' + icon('download', 'chev') + '</button>' +
+        '<button class="row" data-act="cleanup"><span class="m">清理旧日志<span class="s">删除 30 天前的记录</span></span>' + icon('chev', 'chev') + '</button>' +
         '<button class="row danger" data-act="restart"><span class="m">重启授权服务<span class="s">客户端会自动重连</span></span></button>' +
       '<div class="group"><h3>关于</h3></div>' +
         '<div class="row"><span class="m">版本</span><span class="v mono">v' + esc(svc.version) + '</span></div>' +
-        '<div class="row"><span class="m">对外地址</span><span class="v mono">' + esc((svc.public_url || '').replace(/^https?:\/\//, '')) + '</span></div>' +
+        '<button class="row" data-act="copy" data-value="' + esc(svc.public_url || '') + '"><span class="m">对外地址</span><span class="v mono">' + esc((svc.public_url || '').replace(/^https?:\/\//, '')) + '</span>' + icon('copy', 'chev') + '</button>' +
         '<div class="row"><span class="m">运行时长</span><span class="v">' + uptime(svc.uptime_s) + '</span></div>' +
       '</section></div>';
   }
@@ -447,6 +449,24 @@
     if (act === 'logout') {
       confirmSheet({ title: '退出后台？', desc: '只撤销当前浏览器的会话，服务端口令不变。', confirm: '退出' })
         .then(function (ok) { if (!ok) return; api('logout', {}).catch(function () {}); token = ''; localStorage.removeItem(TOKEN_KEY); data = null; settings = null; lastIssued = ''; render(); });
+      return;
+    }
+    if (act === 'export') {
+      fetch('/admin/api/export', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Admin-Token': token }, body: '{}' })
+        .then(function (r) { if (r.status === 401) throw new Error('口令无效'); return r.blob(); })
+        .then(function (b) {
+          var a = document.createElement('a');
+          a.href = URL.createObjectURL(b);
+          a.download = 'sen-log-' + new Date().toISOString().slice(0, 10) + '.csv';
+          document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+          toast('已导出 CSV', 'ok');
+        }).catch(function (e) { toast(e.message || '导出失败', 'err'); });
+      return;
+    }
+    if (act === 'cleanup') {
+      confirmSheet({ title: '清理 30 天前的日志？', desc: '只删请求记录，不影响账号、Secret 与会话。', confirm: '清理', danger: true,
+        onOk: function () { return api('cleanup', { keep_days: 30 }).then(function (j) { toast('已清理 ' + (j.deleted || 0) + ' 条', 'ok'); return loadState(true); }); } });
       return;
     }
     if (act === 'restart') {
