@@ -352,3 +352,17 @@ body.sheet-open { overflow: hidden; }
 .secret-copy:hover .secret-val { color: var(--color-primary); }
 .secret-del { grid-column: 2; grid-row: 1 / span 2; width: 40px; height: 40px; display: grid; place-items: center; color: var(--color-danger); }
 .secret-del .icon { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.8; }
+/* 每台设备一张卡 */
+.account-row { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 10px; }
+.account-row .name-btn { display: inline-flex; align-items: baseline; gap: 8px; }
+.dev-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.dev-name { font-size: var(--text-md); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.secret-copy { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; margin-top: 2px; color: var(--color-text); max-width: 100%; }
+.secret-copy .icon { width: 14px; height: 14px; stroke: var(--color-muted); fill: none; stroke-width: 1.8; flex: none; }
+.secret-copy .secret-val { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.secret-copy:hover .secret-val { color: var(--color-primary); }
+.tile > .meta { display: block; color: var(--color-muted); font-size: var(--text-xs); margin-top: 2px; }
+.uid-del { width: 40px; height: 40px; border-radius: 10px; background: var(--color-surface-2); color: var(--color-danger); display: grid; place-items: center; flex: none; }
+.uid-del .icon { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.8; }
+.row-add { width: 100%; min-height: 44px; margin-top: 8px; border-radius: 12px; background: var(--color-surface-2); color: var(--color-text); font-size: var(--text-sm); font-weight: 500; }
+.row-add:active { filter: brightness(.97); }

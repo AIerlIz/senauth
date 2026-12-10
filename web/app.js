@@ -161,9 +161,9 @@
       '</select>';
   }
 
-  function bindSheet() {
+  function bindSheet(secret) {
     return openSheet({
-      title: '添加支付宝 UID', desc: '一个账号可以绑多个支付宝号；第一次添加会自动发一个 Secret。',
+      title: '添加支付宝 UID', desc: '绑定到这台设备（' + (secret ? 'Secret ' + secret.slice(0, 10) + '…' : '当前设备') + '）。',
       fields: '<div class="fields">' + userSelect('sheetUser') +
               '<input id="sheetUid" inputmode="numeric" autocomplete="off" aria-label="支付宝 UID" placeholder="16 位支付宝 UID">' +
               '<input id="sheetLabel" autocomplete="off" aria-label="设备备注" placeholder="设备备注（可选，如 主力机）"></div>',
@@ -171,7 +171,10 @@
       onOk: function (ov) {
         var uid = extractUid($('#sheetUid', ov).value), label = $('#sheetLabel', ov).value.trim();
         if (!uid) { $('#sheetErr', ov).textContent = '没找到 15–20 位 UID，粘贴 /bind 2088… 也可以'; $('#sheetUid', ov).focus(); return false; }
-        var owner = ($('#sheetUser', ov) || {}).value; return api('bind', { uid: uid, label: label, user_id: owner ? Number(owner) : undefined }).then(function (j) { if (j.secret) lastIssued = j.secret; return loadState(); });
+        var owner = ($('#sheetUser', ov) || {}).value; var body = { uid: uid, label: label };
+        if (owner) body.user_id = Number(owner);
+        if (secret) body.secret = secret;
+        return api('bind', body).then(function (j) { if (j.secret) lastIssued = j.secret; return loadState(); });
       }
     });
   }
@@ -261,13 +264,14 @@
     var last = lastAuth();
     lastAuthTs = last ? last.ts : 0;
     var users = data.users || [];
-    var anyBinding = users.some(function (u) { return (u.bindings || []).length; });
-    var totalSecrets = users.reduce(function (n, u) {
-      return n + (u.secrets || []).filter(function (x) { return x.status === 0; }).length;
-    }, 0);
+    var user = users[0];
+    var allSecrets = (user && user.secrets ? user.secrets : []).filter(function (x) { return x.status === 0; })
+      .sort(function (a, b) { return a.created_at - b.created_at; });
+    var allBinds = (user && user.bindings) || [];
+    var anyBinding = allBinds.length > 0;
 
-    // 第一步：还没有账号/Secret
-    if (!users.length) {
+    // 还没有 Secret：第一步
+    if (!user || !allSecrets.length) {
       return banner() + '<div class="grid"><section class="tile tile--wide">' +
         '<div class="tile-head"><h2>当前账号</h2><span class="status" data-off>未绑定</span></div>' +
         '<div class="empty-icon">' + icon('key') + '</div>' +
@@ -277,17 +281,15 @@
         '</section></div>';
     }
 
-    var tiles = users.map(function (u, idx) {
-      var binds = u.bindings || [];
-      var secrets = (u.secrets || []).filter(function (x) { return x.status === 0; });
-      var pill = binds.length ? '已授权' : (secrets.length ? '待绑定' : '未绑定');
+    var account = '<div class="account-row"><button class="name-btn" data-act="rename" data-name="' + esc(user.display_name || '') + '" data-uid="' + user.id + '" aria-label="修改账号名称">' +
+      '<span class="who-name" style="font-size:20px">' + esc(user.display_name || '账号') + '</span>' + icon('edit') + '</button>' +
+      '<span class="muted">' + allSecrets.length + ' 台设备</span></div>';
+
+    var cards = allSecrets.map(function (sec) {
+      var binds = allBinds.filter(function (b) { return (b.secret || '') === sec.secret; });
+      var pill = binds.length ? '已授权' : '待绑定';
       var off = binds.length ? '' : ' data-off';
-      var head = '<div class="tile-head"><button class="name-btn" data-act="rename" data-name="' + esc(u.display_name || '') + '" data-uid="' + u.id + '" aria-label="修改账号名称">' +
-        '<span class="who-name" style="font-size:22px">' + esc(u.display_name || ('账号 ' + u.id)) + '</span>' + icon('edit') + '</button>' +
-        '<span class="status"' + off + '>' + pill + '</span></div>';
-      var sub = '<p class="who-sub">' + (binds.length
-        ? '最近校验 ' + (last ? fmtClock(last.ts) : '等待客户端') + ' · <span id="countdown">复核 —</span>'
-        : 'Secret 已就绪，接下来添加这台设备的支付宝 UID') + '</p>';
+      var name = sec.note || '未命名设备';
       var uidRows = binds.map(function (b) {
         var show = !!revealedUids[b.alipay_uid];
         return '<div class="uid"><div class="uid-main">' +
@@ -295,17 +297,19 @@
           esc(b.label && b.label !== b.alipay_uid ? b.label : '支付宝') + '</button>' +
           '<button class="uid-val mono" data-act="reveal-uid" data-uid="' + esc(b.alipay_uid) + '" aria-pressed="' + show + '" title="点击' + (show ? '隐藏' : '显示') + '完整 UID">' +
           esc(show ? b.alipay_uid : maskUid(b.alipay_uid)) + '</button></div>' +
-          '<button class="act" data-act="unbind" data-uid="' + esc(b.alipay_uid) + '">解绑</button></div>';
+          '<button class="uid-del" data-act="unbind" data-uid="' + esc(b.alipay_uid) + '" aria-label="移除这台设备">' + icon('trash') + '</button></div>';
       }).join('') || '<p class="hint">还没有绑定 UID。</p>';
-      var secRows = secrets.map(function (x) {
-        return '<div class="secret-row"><button class="secret-copy" data-act="copy" data-value="' + esc(x.secret) + '" aria-label="复制 Secret" title="点击复制">' +
-          icon('copy') + '<span class="secret-val">' + esc(mask(x.secret)) + '</span></button>' +
-          '<button class="secret-del" data-act="revoke" data-secret="' + esc(x.secret) + '" data-label="' + esc(x.note || '') + '" aria-label="删除 Secret">' + icon('trash') + '</button>' +
-          '<span class="meta">' + (x.last_used_at ? '最近使用 ' + ago(x.last_used_at) : '创建 ' + fmtIso(x.created_at)) + '</span></div>';
-      }).join('') || '<p class="hint">还没有 Secret。</p>';
-      var addUid = binds.length ? '' : '<button class="cta" style="margin-top:16px" data-act="bind">添加支付宝 UID</button>';
-      return '<section class="tile tile--wide">' + head + sub + '<div style="margin-top:12px">' + uidRows + '</div>' +
-        '<div class="secret-block"><span class="muted">Secret</span></div>' + secRows + addUid + '</section>';
+
+      return '<section class="tile tile--wide">' +
+        '<div class="tile-head"><div class="dev-head"><span class="dev-name">' + esc(name) + '</span>' +
+        '<span class="status"' + off + '>' + pill + '</span></div>' +
+        '<button class="secret-del" data-act="revoke" data-secret="' + esc(sec.secret) + '" data-label="' + esc(name) + '" data-count="' + binds.length + '" aria-label="删除这台设备">' + icon('trash') + '</button></div>' +
+        '<button class="secret-copy" data-act="copy" data-value="' + esc(sec.secret) + '" aria-label="复制 Secret" title="点击复制">' +
+        icon('copy') + '<span class="secret-val">' + esc(mask(sec.secret)) + '</span></button>' +
+        '<span class="meta">' + (sec.last_used_at ? '最近使用 ' + ago(sec.last_used_at) : '创建 ' + fmtIso(sec.created_at)) + '</span>' +
+        '<div style="margin-top:10px">' + uidRows + '</div>' +
+        '<button class="row-add" data-act="bind" data-secret="' + esc(sec.secret) + '">＋ 添加 UID</button>' +
+        '</section>';
     }).join('');
 
     var stats = anyBinding ? '<div class="stats-row">' +
@@ -329,12 +333,9 @@
       '<button class="icon-btn" data-act="dismiss-secret" aria-label="关闭">' + icon('x') + '</button></div>' +
       '<code>' + esc(lastIssued) + '</code><button class="btn btn--action" data-act="copy" data-value="' + esc(lastIssued) + '">复制</button></div>' : '';
 
-    var dock = totalSecrets === 0
-      ? '<div class="actionbar single"><button class="cta" data-act="secret">生成 Secret</button></div>'
-      : '<div class="actionbar"><button class="cta" data-act="bind">＋ 添加 UID</button>' +
-        '<button class="dock-icon" data-act="secret" aria-label="新增 Secret">' + icon('key') + '</button></div>';
+    var dock = '<div class="actionbar single"><button class="cta" data-act="secret">＋ 新增 Secret</button></div>';
 
-    return banner() + '<div class="grid">' + tiles + stats + logTile + '</div>' + reveal + dock;
+    return banner() + account + '<div class="grid">' + cards + stats + logTile + '</div>' + reveal + dock;
   }
 
   function patchOverview() {
@@ -484,7 +485,7 @@
       return;
     }
     if (act === 'dismiss-secret') { lastIssued = ''; render(); return; }
-    if (act === 'bind') { bindSheet().then(function (ok) { if (ok) render(); }); return; }
+    if (act === 'bind') { bindSheet(el.dataset.secret || '').then(function (ok) { if (ok) render(); }); return; }
     if (act === 'secret') { secretSheet().then(function (ok) { if (ok) render(); }); return; }
     if (act === 'label') {
       var luid = el.dataset.uid, cur = el.dataset.label || '';
@@ -500,15 +501,16 @@
     }
     if (act === 'revoke') {
       var sec = el.dataset.secret, lab = el.dataset.label || '';
-      confirmSheet({ title: '删除这个 Secret？',
-        desc: (lab ? '「' + lab + '」· ' : '') + '使用这个 Secret 的所有设备会立即失去授权，需要重新生成并配置；支付宝 UID 绑定不会删除。',
+      var cnt = Number(el.dataset.count || 0);
+      confirmSheet({ title: '删除「' + (lab || '这台设备') + '」？',
+        desc: '会同时删除该 Secret 下已绑定的 ' + cnt + ' 个 UID，删除后无法恢复；其他 Secret 不受影响。',
         confirm: '删除 Secret', danger: true,
         onOk: function () { return api('revoke', { secret: sec }).then(function () { toast('Secret 已删除', 'ok'); return loadState(); }); } });
       return;
     }
     if (act === 'unbind') {
       var uid = el.dataset.uid;
-      confirmSheet({ title: '解绑 ' + maskUid(uid) + '？', desc: '这台设备下一次心跳（≤5 分钟）就会失去执行权，其他 UID 不受影响。', confirm: '解绑', danger: true,
+      confirmSheet({ title: '解绑 ' + maskUid(uid) + '？', desc: '移除后这个支付宝将无法通过当前 Secret 授权；Secret 和其他 UID 不受影响。', confirm: '解绑', danger: true,
         onOk: function () { return api('unbind', { uid: uid }).then(function () { toast('已解绑', 'ok'); return loadState(); }); } });
       return;
     }

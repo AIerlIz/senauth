@@ -167,6 +167,21 @@ def run(base):
     check("注销后会话失效 401", st == 401, st)
     st, j = c.req("POST", "/admin/api/state", {}, headers={"X-Admin-Token": other})
     check("另一会话仍可用", st == 200, st)
+    c.token = other
+
+    print("\n[5b] Secret 删除级联")
+    st, j = c.api("secret", {"note": "级联测试"})
+    check("创建带备注的 Secret", st == 200 and j.get("secret"), j)
+    cascade_secret = j["secret"]
+    st, j = c.api("bind", {"uid": "2088999900001111", "label": "临时", "secret": cascade_secret})
+    check("绑定归属指定 Secret", st == 200 and j.get("user_id"), j)
+    st, j = c.api("state", {})
+    binding = [b for b in j["users"][0]["bindings"] if b["alipay_uid"] == "2088999900001111"]
+    check("绑定记录带 secret", bool(binding) and binding[0]["secret"] == cascade_secret, binding)
+    st, j = c.api("revoke", {"secret": cascade_secret})
+    st, j = c.api("state", {})
+    uids = [b["alipay_uid"] for b in j["users"][0]["bindings"]]
+    check("删除 Secret 连带删除其绑定", "2088999900001111" not in uids, uids)
 
     print("\n[6] 页面与静态资源")
     st, html = c.req("GET", "/admin", raw=True)

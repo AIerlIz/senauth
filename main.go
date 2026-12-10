@@ -75,7 +75,7 @@ const schema = `
 CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, alipay_uid TEXT UNIQUE,
  display_name TEXT NOT NULL DEFAULT '', status INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS bindings (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id),
- alipay_uid TEXT NOT NULL UNIQUE, label TEXT NOT NULL DEFAULT '', status INTEGER NOT NULL DEFAULT 0,
+ alipay_uid TEXT NOT NULL UNIQUE, secret TEXT NOT NULL DEFAULT '', label TEXT NOT NULL DEFAULT '', status INTEGER NOT NULL DEFAULT 0,
  created_at INTEGER NOT NULL, last_seen_at INTEGER);
 CREATE TABLE IF NOT EXISTS secrets (secret TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
  status INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, last_used_at INTEGER);
@@ -106,6 +106,12 @@ func openStore(path string) (*Store, error) {
 	if _, err := db.Exec(schema); err != nil { return nil, err }
 	if !hasColumn(db, "request_log", "device") { _, _ = db.Exec("ALTER TABLE request_log ADD COLUMN device TEXT NOT NULL DEFAULT ''") }
 	if !hasColumn(db, "tokens", "secret") { _, _ = db.Exec("ALTER TABLE tokens ADD COLUMN secret TEXT NOT NULL DEFAULT ''") }
+	if !hasColumn(db, "bindings", "secret") {
+		_, _ = db.Exec("ALTER TABLE bindings ADD COLUMN secret TEXT NOT NULL DEFAULT ''")
+		_, _ = db.Exec(`UPDATE bindings SET secret = COALESCE(
+			(SELECT s.secret FROM secrets s WHERE s.user_id=bindings.user_id AND s.status=0 ORDER BY s.created_at LIMIT 1), '')
+			WHERE secret=''`)
+	}
 	st := &Store{db: db}
 	if err := st.migrateOnce(); err != nil { return nil, err }
 	return st, nil
@@ -157,6 +163,7 @@ type Binding struct {
 	ID         int64  `json:"id"`
 	UserID     int64  `json:"user_id"`
 	AlipayUID  string `json:"alipay_uid"`
+	Secret     string `json:"secret"`
 	Label      string `json:"label"`
 	Status     int    `json:"status"`
 	CreatedAt  int64  `json:"created_at"`
@@ -196,7 +203,7 @@ func (s *Store) users() ([]User, error) {
 }
 
 func (s *Store) bindings(userID int64, activeOnly bool) ([]Binding, error) {
-	q := "SELECT id,user_id,alipay_uid,label,status,created_at,last_seen_at FROM bindings WHERE user_id=?"
+	q := "SELECT id,user_id,alipay_uid,secret,label,status,created_at,last_seen_at FROM bindings WHERE user_id=?"
 	if activeOnly { q += " AND status=0" }
 	q += " ORDER BY created_at,id"
 	rows, err := s.db.Query(q, userID)
@@ -205,7 +212,7 @@ func (s *Store) bindings(userID int64, activeOnly bool) ([]Binding, error) {
 	out := []Binding{}
 	for rows.Next() {
 		var b Binding
-		if err := rows.Scan(&b.ID, &b.UserID, &b.AlipayUID, &b.Label, &b.Status, &b.CreatedAt, &b.LastSeenAt); err != nil { return nil, err }
+		if err := rows.Scan(&b.ID, &b.UserID, &b.AlipayUID, &b.Secret, &b.Label, &b.Status, &b.CreatedAt, &b.LastSeenAt); err != nil { return nil, err }
 		out = append(out, b)
 	}
 	return out, nil
@@ -224,12 +231,12 @@ func (s *Store) secrets(userID int64) ([]Secret, error) {
 	return out, nil
 }
 
-func (s *Store) bindUID(uid, label string, userID *int64) (int64, error) {
+func (s *Store) bindUID(uid, label string, userID *int64, secret string) (int64, error) {
 	uid = strings.TrimSpace(uid)
 	var owner int64
 	err := s.db.QueryRow("SELECT user_id FROM bindings WHERE alipay_uid=?", uid).Scan(&owner)
 	if err == nil {
-		_, err = s.db.Exec("UPDATE bindings SET status=0, label=CASE WHEN ?<>'' THEN ? ELSE label END WHERE alipay_uid=?", label, label, uid)
+		_, err = s.db.Exec("UPDATE bindings SET status=0, label=CASE WHEN ?<>'' THEN ? ELSE label END, secret=CASE WHEN ?<>'' THEN ? ELSE secret END WHERE alipay_uid=?", label, label, secret, secret, uid)
 		return owner, err
 	}
 	if userID == nil {
@@ -246,10 +253,15 @@ func (s *Store) bindUID(uid, label string, userID *int64) (int64, error) {
 	}
 	lab := label
 	if lab == "" { lab = uid }
-	_, err = s.db.Exec(`INSERT INTO bindings(user_id,alipay_uid,label,created_at) VALUES(?,?,?,?)
-		ON CONFLICT(alipay_uid) DO UPDATE SET user_id=excluded.user_id, status=0, label=excluded.label`,
-		*userID, uid, lab, time.Now().Unix())
+	_, err = s.db.Exec(`INSERT INTO bindings(user_id,alipay_uid,secret,label,created_at) VALUES(?,?,?,?,?)
+		ON CONFLICT(alipay_uid) DO UPDATE SET user_id=excluded.user_id, status=0, label=excluded.label,
+		secret=CASE WHEN excluded.secret<>'' THEN excluded.secret ELSE secret END`,
+		*userID, uid, secret, lab, time.Now().Unix())
 	return *userID, err
+}
+
+func (s *Store) setBindingSecret(uid, secret string) {
+	_, _ = s.db.Exec("UPDATE bindings SET secret=? WHERE alipay_uid=?", secret, strings.TrimSpace(uid))
 }
 
 func (s *Store) unbind(uid string) (bool, error) {
@@ -283,6 +295,7 @@ func (s *Store) revokeSecret(sec string) (bool, error) {
 	res, err := s.db.Exec("UPDATE secrets SET status=1 WHERE secret=?", sec)
 	if err != nil { return false, err }
 	n, _ := res.RowsAffected()
+	_, _ = s.db.Exec("DELETE FROM bindings WHERE secret=?", sec)
 	return n > 0, nil
 }
 
@@ -751,13 +764,19 @@ func (s *Server) admin(r *http.Request, path string, body []byte, ip string, not
 		label, _ := payload["label"].(string)
 		var owner *int64
 		if v, ok := payload["user_id"].(float64); ok { id := int64(v); owner = &id }
-		userID, err := s.store.bindUID(uid, label, owner)
+		secret, _ := payload["secret"].(string)
+		userID, err := s.store.bindUID(uid, label, owner, secret)
+		issued := ""
+		if err == nil && secret == "" {
+			if secs, _ := s.store.secrets(userID); len(secs) > 0 {
+				for _, x := range secs { if x.Status == 0 { secret = x.Secret; break } }
+			}
+			if secret == "" { secret, _ = s.store.issueSecret(userID, "首次绑定自动发放"); issued = secret }
+			s.store.setBindingSecret(uid, secret)
+		}
 		if err != nil { return resp{500, map[string]any{"code": 500, "msg": err.Error()}, nil, ""} }
 		out := map[string]any{"code": 200, "user_id": userID}
-		if secs, _ := s.store.secrets(userID); len(secs) == 0 {
-			sec, _ := s.store.issueSecret(userID, "首台设备")
-			out["secret"] = sec
-		}
+		if issued != "" { out["secret"] = issued }
 		*note = "admin bind " + uid
 		return resp{200, out, nil, ""}
 	case "unbind":
@@ -769,7 +788,7 @@ func (s *Server) admin(r *http.Request, path string, body []byte, ip string, not
 	case "user":
 		uid, _ := payload["uid"].(string)
 		name, _ := payload["display_name"].(string)
-		userID, err := s.store.bindUID(uid, name, nil)
+		userID, err := s.store.bindUID(uid, name, nil, "")
 		if err != nil { return resp{500, map[string]any{"code": 500, "msg": err.Error()}, nil, ""} }
 		sec, _ := s.store.issueSecret(userID, "")
 		return resp{200, map[string]any{"code": 200, "user_id": userID, "secret": sec}, nil, ""}
@@ -932,14 +951,14 @@ func (s *Server) login(body []byte, note *string, device *string) resp {
 	if sx != nil && sx.Status != 0 { *note = "secret_revoked"; return resp{200, map[string]any{"code": 401, "msg": "secret_invalid", "data": map[string]any{}}, nil, ""} }
 	if user.Status != 0 {
 		*note = "user_banned"
-		info := s.userInfo(*user)
+		info := s.userInfo(*user, sec)
 		info["status"] = user.Status
 		return resp{200, map[string]any{"code": 403, "msg": "封禁 user_banned", "data": map[string]any{"ok": false, "reason": "user_banned", "userInfo": info}}, nil, ""}
 	}
 	s.store.touchSecret(sec)
 	*device = deviceLabel(user.SecretNote, sec)
 	tok, _ := s.store.issueToken(user.ID, s.cfg.TokenTTLDays*86400, sec)
-	info := s.userInfo(*user)
+	info := s.userInfo(*user, sec)
 	*note = "login ok"
 	return resp{200, map[string]any{"code": 200, "msg": "ok", "data": map[string]any{
 		"token": tok, "accessToken": tok, "access_token": tok, "tokenType": "Bearer",
@@ -963,7 +982,7 @@ func (s *Server) me(r *http.Request, note *string, device *string) resp {
 	user, err := s.store.tokenUser(tok)
 	if err != nil { *note = "token invalid"; return resp{200, map[string]any{"code": 401, "msg": "token_invalid", "data": map[string]any{}}, nil, ""} }
 	*device = deviceLabel(user.TokenSecretNote, user.TokenSecret)
-	info := s.userInfo(*user)
+	info := s.userInfo(*user, user.TokenSecret)
 	if user.Status != 0 {
 		*note = "user_banned"
 		info["ok"] = false; info["reason"] = "user_banned"
@@ -973,8 +992,13 @@ func (s *Server) me(r *http.Request, note *string, device *string) resp {
 	return resp{200, map[string]any{"code": 200, "msg": "ok", "data": info}, nil, ""}
 }
 
-func (s *Server) userInfo(u User) map[string]any {
+func (s *Server) userInfo(u User, secret string) map[string]any {
 	bs, _ := s.store.bindings(u.ID, true)
+	if secret != "" {
+		filtered := bs[:0]
+		for _, b := range bs { if b.Secret == secret { filtered = append(filtered, b) } }
+		bs = filtered
+	}
 	labels := []string{}
 	accounts := []map[string]any{}
 	bindings := []map[string]any{}
