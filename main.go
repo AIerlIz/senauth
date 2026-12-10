@@ -291,6 +291,10 @@ func (s *Store) issueSecret(userID int64, note string) (string, error) {
 	return sec, err
 }
 
+func (s *Store) setTokenSecret(tok, secret string) {
+	_, _ = s.db.Exec("UPDATE tokens SET secret=? WHERE token=?", secret, tok)
+}
+
 func (s *Store) setSecretNote(sec, note string) {
 	if len(note) > 32 { note = note[:32] }
 	_, _ = s.db.Exec("UPDATE secrets SET note=? WHERE secret=?", note, sec)
@@ -991,6 +995,12 @@ func (s *Server) me(r *http.Request, note *string, device *string) resp {
 	if tok == "" { *note = "no token"; return resp{200, map[string]any{"code": 401, "msg": "token_invalid", "data": map[string]any{}}, nil, ""} }
 	user, err := s.store.tokenUser(tok)
 	if err != nil { *note = "token invalid"; return resp{200, map[string]any{"code": 401, "msg": "token_invalid", "data": map[string]any{}}, nil, ""} }
+	if user.TokenSecret == "" {
+		if secs, _ := s.store.secrets(user.ID); len(secs) == 1 {
+			user.TokenSecret, user.TokenSecretNote = secs[0].Secret, secs[0].Note
+			s.store.setTokenSecret(tok, user.TokenSecret)
+		}
+	}
 	*device = deviceLabel(user.TokenSecretNote, user.TokenSecret)
 	info := s.userInfo(*user, user.TokenSecret)
 	if user.Status != 0 {

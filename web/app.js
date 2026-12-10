@@ -249,7 +249,7 @@
       var p = String(r.path || '').replace('/api/v1/client', '') || '/';
       var ok = !logBad(r);
       var why = ok ? '' : noteLabel(r.note);
-      var dev = r.device || '未知设备';
+      var dev = r.device || (ok ? '未知设备' : '未识别设备');
       return '<div class="log-row"><span class="dot' + (ok ? ' ok' : ' bad') + '"></span>' +
         '<div class="log-main"><div class="log-l1"><span class="log-dev">' + esc(dev) + '</span>' +
         '<span class="log-state ' + (ok ? 'ok' : 'bad') + '">' + (ok ? '成功' : '失败') + '</span></div>' +
@@ -285,7 +285,7 @@
       var binds = allBinds.filter(function (b) { return (b.secret || '') === sec.secret; });
       var pill = binds.length ? '已授权' : '待绑定';
       var off = binds.length ? '' : ' data-off';
-      var name = sec.note || '未命名设备';
+      var name = sec.note || ('设备 ' + String(sec.secret).slice(-4));
       var uidRows = binds.map(function (b) {
         var show = !!revealedUids[b.alipay_uid];
         return '<div class="uid"><div class="uid-main">' +
