@@ -238,8 +238,7 @@
       }).join('') || '<p class="hint">还没有 Secret。</p>';
       var addUid = binds.length ? '' : '<button class="cta" style="margin-top:16px" data-act="bind">添加支付宝 UID</button>';
       return '<section class="tile tile--wide">' + head + sub + '<div style="margin-top:12px">' + uidRows + '</div>' +
-        '<div class="secret-block"><span class="muted">Secret</span>' +
-        '<span class="tag mono">' + secrets.length + ' / 3</span></div>' + secRows + addUid + '</section>';
+        '<div class="secret-block"><span class="muted">Secret</span></div>' + secRows + addUid + '</section>';
     }).join('');
 
     var stats = anyBinding ? '<div class="stats-row">' +
