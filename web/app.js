@@ -157,14 +157,13 @@
     });
   }
   function secretSheet() {
-    if (!data.users.length) return;
     return openSheet({
       title: '新增 Secret', desc: '给另一台设备用。生成后只显示一次，记得马上复制到模块里。',
       fields: '<div class="fields">' + userSelect('secretUser') + '</div>',
       confirm: '生成 Secret',
       onOk: function (ov) {
-        var owner = Number($('#secretUser', ov).value) || data.users[0].id;
-        return api('secret', { user_id: owner }).then(function (j) { lastIssued = j.secret; return loadState(); });
+        var owner = Number($('#secretUser', ov).value) || 0;
+        return api('secret', owner ? { user_id: owner } : {}).then(function (j) { lastIssued = j.secret; return loadState(); });
       }
     });
   }
