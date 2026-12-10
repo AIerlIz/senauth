@@ -65,9 +65,8 @@ svg { display: block; }
   padding: var(--space-5) var(--space-4) var(--space-4);
   background: color-mix(in srgb, var(--color-bg) 97%, transparent);
   backdrop-filter: blur(14px) saturate(150%);
-  transition: padding var(--dur) var(--ease);
 }
-.appbar h1 { transition: font-size var(--dur) var(--ease); }
+html { overflow-anchor: none; }
 body[data-scrolled="1"] .appbar { padding: 10px var(--space-4) 10px; box-shadow: 0 1px 0 var(--color-line); }
 body[data-scrolled="1"] .appbar .eyebrow { display: none; }
 body[data-scrolled="1"] .appbar h1 { font-size: 20px; }
@@ -162,7 +161,6 @@ h3 { font-size: var(--text-xs); letter-spacing: .12em; text-transform: uppercase
 
 /* 设置 */
 .row { display: flex; align-items: center; gap: var(--space-3); min-height: 56px; border-top: 1px solid var(--color-line); width: 100%; text-align: left; }
-.row:first-of-type { border-top: 0; }
 .row .m { flex: 1; }
 .row .s { display: block; color: var(--color-muted); font-size: var(--text-xs); margin-top: 2px; }
 .row .v { color: var(--color-muted); font-size: var(--text-sm); }

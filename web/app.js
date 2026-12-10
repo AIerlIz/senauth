@@ -336,7 +336,7 @@
       '</section>' +
       '<section class="tile tile--wide"><div class="tile-head"><h2>关于</h2></div>' +
         '<div class="row"><span class="m">版本</span><span class="v mono">v' + esc(svc.version) + '</span></div>' +
-        '<button class="row" data-act="copy" data-value="' + esc(pub) + '"><span class="m">对外地址<span class="s">未配置时取当前访问地址</span></span><span class="v mono">' + esc(shown) + '</span>' + icon('copy', 'chev') + '</button>' +
+        '<button class="row" data-act="copy" data-value="' + esc(pub) + '"><span class="m">对外地址</span><span class="v mono">' + esc(shown) + '</span>' + icon('copy', 'chev') + '</button>' +
         '<div class="row"><span class="m">运行时长</span><span class="v">' + uptime(svc.uptime_s) + '</span></div>' +
       '</section></div>';
   }
@@ -531,7 +531,9 @@
     }
   });
   window.addEventListener('scroll', function () {
-    document.body.dataset.scrolled = window.scrollY > 16 ? '1' : '0';
+    var y = window.scrollY, on = document.body.dataset.scrolled === '1';
+    if (!on && y > 32) document.body.dataset.scrolled = '1';
+    else if (on && y < 16) document.body.dataset.scrolled = '0';
   }, { passive: true });
 
   window.addEventListener('popstate', function () {
