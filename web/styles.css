@@ -317,3 +317,10 @@ body.sheet-open { overflow: hidden; }
 .pw-toggle { position: absolute; right: 4px; top: 4px; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; color: var(--color-muted); }
 .pw-toggle .icon { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.8; }
 @media (prefers-reduced-motion: reduce) { .sk { animation: none; } }
+/* 日志内容与筛选 */
+.log-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.chips { display: flex; gap: 6px; }
+.chip { min-height: 30px; padding: 0 10px; border-radius: 999px; background: var(--color-surface-2); color: var(--color-muted); font-size: var(--text-xs); }
+.chip.on { background: var(--color-action); color: var(--color-action-ink); }
+.chip b { font-weight: 600; }
+.log-note { color: var(--color-muted); font-size: var(--text-xs); max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

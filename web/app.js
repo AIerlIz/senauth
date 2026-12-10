@@ -15,7 +15,7 @@
   }
 
   var data = null, settings = null, lastIssued = '', lastAuthTs = 0;
-  var revealedUids = {}, logExpanded = false;
+  var revealedUids = {}, logExpanded = false, logFilter = 'all';
   var fetchedAt = 0, lastError = '', inflight = 0;
   var ticker = null, autoTimer = null, settingsLoading = false;
   var sheetOpen = false, lastFocus = null, initialized = null, minLen = 6;
@@ -215,17 +215,40 @@
   function lastAuth() { var rows = ((data && data.log) || []).filter(function (x) { return x.path.indexOf('/auth/') >= 0; }); return rows[0] || null; }
 
   /* ---------------------------------------------------------- 概览 */
+  function logTime(ts) {
+    var d = new Date(ts * 1000), now = new Date();
+    var same = d.toDateString() === now.toDateString();
+    return same ? fmtClock(ts) : pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+  function noteLabel(note) {
+    var n = String(note || '');
+    if (!n) return '';
+    var map = {
+      'login ok': '登录成功', 'me ok': '校验通过', 'issued key': '下发密钥',
+      'key disabled (force plain)': '明文模式',
+      'secret_invalid': 'Secret 无效', 'secret_revoked': 'Secret 已吊销',
+      'user_banned': '账号封禁', 'token invalid': 'Token 失效', 'no token': '缺少 Token',
+      'undecryptable envelope': '信封无法解密', 'bad_request': '请求格式错误'
+    };
+    if (map[n]) return map[n];
+    if (n.indexOf('uid not bound') === 0) return 'UID 未绑定';
+    return n;
+  }
+  function logBad(r) { return r.status >= 400 || (r.code || 0) >= 400; }
+  function logCode(r) { return r.status >= 400 ? r.status : (r.code || r.status); }
   function logRowsHTML(logs) {
-    var rows = logs.slice(0, logExpanded ? 30 : 6);
+    var list = logs.filter(function (r) { return logFilter === 'fail' ? logBad(r) : true; });
+    var rows = list.slice(0, logExpanded ? 30 : 6);
     return rows.map(function (r) {
       var p = String(r.path || '').replace('/api/v1/client', '') || '/';
-      var ok = r.status < 400;
+      var ok = !logBad(r);
+      var why = ok ? '' : noteLabel(r.note);
       return '<div class="log-row"><span class="dot' + (ok ? ' ok' : ' bad') + '"></span>' +
-        '<span class="mono log-t">' + fmtClock(r.ts) + '</span>' +
+        '<span class="mono log-t">' + logTime(r.ts) + '</span>' +
         '<span class="log-p mono">' + esc(p) + '</span>' +
-        (ok ? '' : '<span class="log-code mono">' + r.status + '</span>') +
+        (ok ? '' : '<span class="log-code mono">' + logCode(r) + '</span><span class="log-note">' + esc(why) + '</span>') +
         '<span class="mono log-ms">' + (r.ms || 0) + 'ms</span></div>';
-    }).join('') || '<p class="hint">还没有请求。</p>';
+    }).join('') || (logFilter === 'fail' ? '<p class="hint">最近没有失败请求。</p>' : '<p class="hint">还没有请求。</p>');
   }
 
   function viewOverview() {
@@ -281,12 +304,17 @@
 
     var stats = anyBinding ? '<div class="stats-row">' +
       '<section class="tile tile--stat"><b id="statReq">' + svc.requests + '</b><span>24h 校验</span></section>' +
-      '<section class="tile tile--stat"><b id="statFail">' + svc.failed + '</b><span>失败</span></section>' +
+      '<section class="tile tile--stat"><b id="statFail">' + svc.failed + '</b><span>24h 失败</span></section>' +
       '<section class="tile tile--stat"><b id="statP50">' + (svc.p50 || 0) + '<small>ms</small></b><span>中位延迟</span></section>' +
       '</div>' : '';
 
     var logs = data.log || [];
-    var logTile = '<section class="log-section"><h3>最近请求 · ' + logs.length + '</h3>' +
+    var failN = logs.filter(logBad).length;
+    var logTile = '<section class="log-section"><div class="log-head"><h3>最近请求</h3>' +
+      '<div class="chips">' +
+      '<button class="chip' + (logFilter === 'all' ? ' on' : '') + '" data-act="log-filter" data-filter="all" aria-pressed="' + (logFilter === 'all') + '">全部 <b id="logCountAll">' + logs.length + '</b></button>' +
+      '<button class="chip' + (logFilter === 'fail' ? ' on' : '') + '" data-act="log-filter" data-filter="fail" aria-pressed="' + (logFilter === 'fail') + '" title="最近 30 条中的失败" aria-label="最近 30 条中的失败">失败 <b id="logCountFail">' + failN + '</b></button>' +
+      '</div></div>' +
       '<div id="logList">' + logRowsHTML(logs) + '</div>' +
       (logs.length > 6 ? '<button class="link" data-act="toggle-log">' + (logExpanded ? '收起' : '显示全部') + '</button>' : '') +
       '</section>';
@@ -312,7 +340,8 @@
     set('statP50', (svc.p50 || 0) + '<small>ms</small>');
     var logs = data.log || [];
     var list = $('#logList'); if (list) list.innerHTML = logRowsHTML(logs);
-    var h = document.querySelector('.log-section h3'); if (h) h.textContent = '最近请求 · ' + logs.length;
+    var ca = $('#logCountAll'); if (ca) ca.textContent = logs.length;
+    var cf = $('#logCountFail'); if (cf) cf.textContent = logs.filter(logBad).length;
   }
 
   /* ---------------------------------------------------------- 设置 */
@@ -439,6 +468,15 @@
     }
     if (act === 'reveal-uid') { revealedUids[el.dataset.uid] = !revealedUids[el.dataset.uid]; render(); return; }
     if (act === 'toggle-log') { logExpanded = !logExpanded; render(); return; }
+    if (act === 'log-filter') {
+      logFilter = el.dataset.filter || 'all';
+      var list = $('#logList'); if (list) list.innerHTML = logRowsHTML(data.log || []);
+      $$('[data-act=log-filter]').forEach(function (b) {
+        var on = b.dataset.filter === logFilter;
+        b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
+      });
+      return;
+    }
     if (act === 'dismiss-secret') { lastIssued = ''; render(); return; }
     if (act === 'bind') { bindSheet().then(function (ok) { if (ok) render(); }); return; }
     if (act === 'secret') { secretSheet().then(function (ok) { if (ok) render(); }); return; }

@@ -78,6 +78,7 @@ def main():
             except Exception:
                 time.sleep(0.1)
         tok = post(base, "/admin/api/setup", {"password": "ui-pass-1"})["token"]
+        post(base, "/api/v1/client/auth/login", {"secret": "bad-secret"})
         post(base, "/admin/api/bind", {"uid": "2088000000000001", "label": "主力机"}, {"X-Admin-Token": tok})
         post(base, "/admin/api/bind", {"uid": "2088000000000002", "label": "备用机"}, {"X-Admin-Token": tok})
 
@@ -107,6 +108,13 @@ def main():
               cdp.js("document.body.innerText.includes('已授权') && document.body.innerText.includes('••••') && !document.body.innerText.includes('2088000000000001')"))
         check("没有底栏 Tab，只有右上设置入口",
               cdp.js("!document.querySelector('.tabbar') && !!document.querySelector('.nav-btn')"))
+
+        print("\n[UI 1b] 日志筛选与失败原因")
+        cdp.js("document.querySelector('[data-act=log-filter][data-filter=fail]').click()")
+        check("切到失败后能看到状态码与原因",
+              cdp.wait("document.querySelector('.log-code') && document.body.innerText.includes('Secret 无效')", 6))
+        cdp.js("document.querySelector('[data-act=log-filter][data-filter=all]').click()")
+        check("切回全部", cdp.js("document.querySelector('[data-filter=all]').getAttribute('aria-pressed') === 'true'"))
 
         print("\n[UI 2] 添加 UID 弹层")
         cdp.js("document.querySelector('[data-act=bind]').click()")
