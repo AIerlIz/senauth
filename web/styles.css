@@ -247,3 +247,5 @@ body[data-gate="1"] #view { padding: 0; }
 .log-t { color: var(--color-muted); font-size: var(--text-xs); width: 40px; }
 .log-p { flex: 1; min-width: 0; font-size: var(--text-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .log-ms { color: var(--color-muted); font-size: var(--text-xs); }
+.tag-btn { min-height: 32px; padding: 4px 10px; border: 0; cursor: pointer; }
+.tag-btn:hover { color: var(--color-primary); }

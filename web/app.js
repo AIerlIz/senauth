@@ -228,7 +228,8 @@
         var show = !!revealedUids[b.alipay_uid];
         return '<div class="uid"><button class="uid-val mono" data-act="reveal-uid" data-uid="' + esc(b.alipay_uid) + '" aria-pressed="' + show + '" title="点击' + (show ? '隐藏' : '显示') + '完整 UID">' +
           esc(show ? b.alipay_uid : maskUid(b.alipay_uid)) + '</button>' +
-          '<span class="tag">' + esc(b.label && b.label !== b.alipay_uid ? b.label : '支付宝') + '</span>' +
+          '<button class="tag tag-btn" data-act="label" data-uid="' + esc(b.alipay_uid) + '" data-label="' + esc(b.label && b.label !== b.alipay_uid ? b.label : '') + '" aria-label="修改设备备注">' +
+          esc(b.label && b.label !== b.alipay_uid ? b.label : '支付宝') + '</button>' +
           '<button class="act" data-act="unbind" data-uid="' + esc(b.alipay_uid) + '">解绑</button></div>';
       }).join('') || '<p class="hint">还没有绑定 UID。</p>';
       var secRows = secrets.map(function (x) {
@@ -382,6 +383,18 @@
     if (act === 'dismiss-secret') { lastIssued = ''; render(); return; }
     if (act === 'bind') { bindSheet().then(function (ok) { if (ok) render(); }); return; }
     if (act === 'secret') { secretSheet().then(function (ok) { if (ok) render(); }); return; }
+    if (act === 'label') {
+      var luid = el.dataset.uid, cur = el.dataset.label || '';
+      openSheet({ title: '设备备注', desc: maskUid(luid) + ' · 只影响后台显示，不影响授权。',
+        fields: '<div class="fields"><input id="labelInput" maxlength="12" autocomplete="off" aria-label="设备备注" placeholder="如 主力机 / 小号" value="' + esc(cur) + '"></div>',
+        confirm: '保存',
+        onOk: function (ov) {
+          var name = $('#labelInput', ov).value.trim();
+          if (!name) { $('#sheetErr', ov).textContent = '备注不能为空'; return false; }
+          return api('bind', { uid: luid, label: name }).then(function () { toast('备注已更新', 'ok'); return loadState(); });
+        } });
+      return;
+    }
     if (act === 'unbind') {
       var uid = el.dataset.uid;
       confirmSheet({ title: '解绑 ' + maskUid(uid) + '？', desc: '这台设备下一次心跳（≤5 分钟）就会失去执行权，其他 UID 不受影响。', confirm: '解绑', danger: true,

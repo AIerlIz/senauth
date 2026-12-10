@@ -120,6 +120,13 @@ def main():
         cdp.js("document.querySelectorAll('[data-act=reveal-uid]')[0].click()")
         check("点一下可显示完整 UID", cdp.wait("document.body.innerText.includes('2088000000000001')", 5))
 
+        print("\n[UI 2b] 修改设备备注")
+        cdp.js("document.querySelector('.tag-btn').click()")
+        check("备注弹层打开", cdp.wait("!!document.querySelector('#labelInput')", 5))
+        cdp.js("document.querySelector('#labelInput').value='改过的备注'")
+        cdp.js("document.querySelector('[data-sheet=ok]').click()")
+        check("备注保存后立刻显示", cdp.wait("document.body.innerText.includes('改过的备注') && !document.querySelector('.sheet-overlay')", 8))
+
         print("\n[UI 3] 新增 Secret")
         cdp.js("document.querySelector('[data-act=secret]').click()")
         check("Secret 弹层打开", cdp.wait("!!document.querySelector('.sheet-overlay')"))
