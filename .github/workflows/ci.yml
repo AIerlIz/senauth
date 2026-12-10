@@ -34,6 +34,10 @@ jobs:
     needs: test
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    env:
+      # 用户名放 Variable 或 Secret 都行；token 必须放 Secret
+      DH_USER: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
+      DH_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
 
@@ -46,12 +50,12 @@ jobs:
           username: ${{ github.repository_owner }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: login docker hub（有变量才执行）
-        if: ${{ vars.DOCKERHUB_USERNAME != '' }}
+      - name: login docker hub（配置了用户名+token 才执行）
+        if: env.DH_USER != '' && env.DH_TOKEN != ''
         uses: docker/login-action@v3
         with:
-          username: ${{ vars.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          username: ${{ env.DH_USER }}
+          password: ${{ env.DH_TOKEN }}
 
       - name: compute tags
         id: tags
@@ -59,9 +63,8 @@ jobs:
           REPO_LC="${GITHUB_REPOSITORY,,}"
           SHA_SHORT="${GITHUB_SHA::12}"
           TAGS="ghcr.io/${REPO_LC}:latest,ghcr.io/${REPO_LC}:${SHA_SHORT}"
-          if [ -n "${{ vars.DOCKERHUB_USERNAME }}" ]; then
-            DH_LC="${{ vars.DOCKERHUB_USERNAME }}"
-            DH_LC="${DH_LC,,}"
+          if [ -n "${DH_USER}" ] && [ -n "${DH_TOKEN}" ]; then
+            DH_LC="${DH_USER,,}"
             TAGS="$TAGS,docker.io/${DH_LC}/senauth:latest,docker.io/${DH_LC}/senauth:${SHA_SHORT}"
           fi
           echo "list=$TAGS" >> "$GITHUB_OUTPUT"
