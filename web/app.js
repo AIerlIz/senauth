@@ -281,10 +281,6 @@
         '</section></div>';
     }
 
-    var account = '<div class="account-row"><button class="name-btn" data-act="rename" data-name="' + esc(user.display_name || '') + '" data-uid="' + user.id + '" aria-label="修改账号名称">' +
-      '<span class="who-name" style="font-size:20px">' + esc(user.display_name || '账号') + '</span>' + icon('edit') + '</button>' +
-      '<span class="muted">' + allSecrets.length + ' 台设备</span></div>';
-
     var cards = allSecrets.map(function (sec) {
       var binds = allBinds.filter(function (b) { return (b.secret || '') === sec.secret; });
       var pill = binds.length ? '已授权' : '待绑定';
@@ -337,7 +333,7 @@
 
     var dock = '<div class="actionbar single"><button class="cta" data-act="secret">＋ 新增 Secret</button></div>';
 
-    return banner() + account + '<div class="grid">' + cards + stats + logTile + '</div>' + reveal + dock;
+    return banner() + '<div class="grid">' + cards + stats + logTile + '</div>' + reveal + dock;
   }
 
   function patchOverview() {
