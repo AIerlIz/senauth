@@ -300,3 +300,22 @@ button.row:active { background: var(--color-surface-2); }
 .group .status { padding: 4px 8px; }
 .group + .row { border-top: 0; }
 .tile-head + .row { border-top: 0; }
+/* 骨架屏 */
+.skeleton { padding: 0 16px; }
+.sk { background: linear-gradient(90deg, var(--color-surface-2) 25%, var(--color-line) 37%, var(--color-surface-2) 63%); background-size: 400% 100%; animation: sk 1.2s ease infinite; border-radius: 10px; }
+@keyframes sk { 0% { background-position: 100% 0 } 100% { background-position: 0 0 } }
+.sk-eyebrow { width: 72px; height: 10px; margin: 24px 0 10px; }
+.sk-title { width: 132px; height: 30px; margin-bottom: 20px; }
+.sk-card { height: 232px; border-radius: 24px; margin-bottom: 12px; }
+.sk-stats { display: grid; grid-template-columns: repeat(3,1fr); gap: 12px; margin-bottom: 12px; }
+.sk-stat { height: 92px; border-radius: 24px; }
+.sk-list { height: 180px; border-radius: 24px; }
+/* 日志状态码 / 到期高亮 / 密码切换 / 滚动锁 */
+.log-code { color: var(--color-danger); font-size: var(--text-xs); }
+#countdown[data-expired="1"] { color: var(--color-warning); }
+body.sheet-open { overflow: hidden; }
+.pw-wrap { position: relative; display: block; }
+.pw-wrap input { padding-right: 48px; }
+.pw-toggle { position: absolute; right: 4px; top: 4px; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; color: var(--color-muted); }
+.pw-toggle .icon { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.8; }
+@media (prefers-reduced-motion: reduce) { .sk { animation: none; } }

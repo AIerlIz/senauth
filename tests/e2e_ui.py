@@ -133,6 +133,13 @@ def main():
         cdp.js("history.back()")
         check("返回键只关弹层、不离开页面", cdp.wait("!document.querySelector('.sheet-overlay') && location.pathname === '/admin'", 6))
 
+        print("\n[UI 2d] 回车提交与密码可见")
+        cdp.js("document.querySelector('[data-act=bind]').click()")
+        cdp.wait("!!document.querySelector('#sheetUid')", 5)
+        cdp.js("document.querySelector('#sheetUid').value='2088000000000004'")
+        cdp.js("document.querySelector('#sheetUid').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))")
+        check("回车直接提交", cdp.wait("!document.querySelector('.sheet-overlay') && document.body.innerText.includes('0004')", 8))
+
         print("\n[UI 3] 新增 Secret")
         cdp.js("document.querySelector('[data-act=secret]').click()")
         check("Secret 弹层打开", cdp.wait("!!document.querySelector('.sheet-overlay')"))
@@ -160,6 +167,8 @@ def main():
         check("退出确认弹层", cdp.wait("!!document.querySelector('.sheet-overlay')"))
         cdp.js("document.querySelector('[data-sheet=ok]').click()")
         check("回到口令登录页", cdp.wait("document.body.innerText.includes('输入口令')", 6))
+        cdp.js("document.querySelector('.pw-toggle').click()")
+        check("口令可切换明文", cdp.js("document.querySelector('#adminPw').type === 'text'"))
     finally:
         if chrome: chrome.terminate()
         srv.terminate()

@@ -27,6 +27,9 @@
     chev: 'ic-tabler-chevron-right-outline', edit: 'ic-tabler-pencil-outline', refresh: 'ic-tabler-refresh-outline', key: 'ic-tabler-key-outline',
     back: 'ic-tabler-arrow-left-outline', home: 'ic-tabler-home-outline', download: 'ic-tabler-download-outline'
   };
+  function pwToggle() {
+    return '<button type="button" class="pw-toggle" data-pw aria-label="显示口令">' + icon('eye') + '</button>';
+  }
   function icon(name, cls) {
     return '<svg class="icon ' + (cls || '') + '" aria-hidden="true"><use href="#' + ICONS[name] + '"></use></svg>';
   }
@@ -96,6 +99,7 @@
   function closeSheet(immediate, fromHistory) {
     var root = $('#sheet-root'); if (!root || !root.firstChild) return;
     var ov = root.firstChild; ov.dataset.open = '0'; sheetOpen = false;
+    document.body.classList.remove('sheet-open');
     var rm = function () { root.innerHTML = ''; };
     if (immediate) rm(); else setTimeout(rm, 260);
     if (lastFocus) { try { lastFocus.focus(); } catch (e) {} lastFocus = null; }
@@ -112,6 +116,7 @@
       '<button class="btn ' + (opts.danger ? 'btn--danger' : 'btn--primary') + '" data-sheet="ok">' + esc(opts.confirm || '确定') + '</button>' +
       '</div></div></div>';
     var ov = root.firstChild; sheetOpen = true;
+    document.body.classList.add('sheet-open');
     if (!(history.state && history.state.sheet)) history.pushState({ sheet: true }, '');
     requestAnimationFrame(function () { ov.dataset.open = '1'; });
     var fi = $('input', ov); (fi || $('[data-sheet="ok"]', ov)).focus();
@@ -133,9 +138,12 @@
         finish(true);
       });
       ov.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && e.target.tagName === 'INPUT') {
+          e.preventDefault(); var okBtn = $('[data-sheet="ok"]', ov); if (okBtn) okBtn.click(); return;
+        }
         if (e.key === 'Escape') { e.preventDefault(); finish(false); }
         if (e.key === 'Tab') {
-          var f = $$('button, input, [href]', ov).filter(function (el) { return !el.disabled; }); if (!f.length) return;
+          var f = $$('button, input, select, [href]', ov).filter(function (el) { return !el.disabled; }); if (!f.length) return;
           var first = f[0], last = f[f.length - 1];
           if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
           else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
@@ -194,6 +202,14 @@
     ab.hidden = false;
   }
 
+  function skeletonView() {
+    return '<div class="skeleton" aria-hidden="true">' +
+      '<div class="sk sk-eyebrow"></div><div class="sk sk-title"></div>' +
+      '<div class="sk sk-card"></div>' +
+      '<div class="sk-stats"><div class="sk sk-stat"></div><div class="sk sk-stat"></div><div class="sk sk-stat"></div></div>' +
+      '<div class="sk sk-list"></div></div>';
+  }
+
   function banner() { return lastError ? '<div class="banner">' + icon('alert') + '<span>' + esc(lastError) + '</span><button data-act="retry">重试</button></div>' : ''; }
   function freshText() { if (!fetchedAt) return '加载中…'; var s = Math.max(0, Math.round((Date.now() - fetchedAt) / 1000)); return s < 2 ? '刚刚更新' : '更新于 ' + s + ' 秒前'; }
   function lastAuth() { var rows = ((data && data.log) || []).filter(function (x) { return x.path.indexOf('/auth/') >= 0; }); return rows[0] || null; }
@@ -207,6 +223,7 @@
       return '<div class="log-row"><span class="dot' + (ok ? ' ok' : ' bad') + '"></span>' +
         '<span class="mono log-t">' + fmtClock(r.ts) + '</span>' +
         '<span class="log-p mono">' + esc(p) + '</span>' +
+        (ok ? '' : '<span class="log-code mono">' + r.status + '</span>') +
         '<span class="mono log-ms">' + (r.ms || 0) + 'ms</span></div>';
     }).join('') || '<p class="hint">还没有请求。</p>';
   }
@@ -263,7 +280,7 @@
     }).join('');
 
     var stats = anyBinding ? '<div class="stats-row">' +
-      '<section class="tile tile--stat"><b id="statReq">' + svc.requests + '</b><span>今日校验</span></section>' +
+      '<section class="tile tile--stat"><b id="statReq">' + svc.requests + '</b><span>24h 校验</span></section>' +
       '<section class="tile tile--stat"><b id="statFail">' + svc.failed + '</b><span>失败</span></section>' +
       '<section class="tile tile--stat"><b id="statP50">' + (svc.p50 || 0) + '<small>ms</small></b><span>中位延迟</span></section>' +
       '</div>' : '';
@@ -300,7 +317,7 @@
 
   /* ---------------------------------------------------------- 设置 */
   function viewSettings() {
-    if (!settings) return '<div class="empty"><span class="spinner"></span>加载设置…</div>';
+    if (!settings) return skeletonView();
     var svc = data.service, st = settings;
     var pub = svc.public_url || location.origin;
     var shown = String(pub).replace(/^https?:\/\//, '');
@@ -325,19 +342,23 @@
   }
 
   function viewGate() {
-    if (initialized === null) return '<div class="empty">加载中…</div>';
+    if (initialized === null) return skeletonView();
     if (initialized === false) {
       return '<div class="gate-wrap"><section class="gate"><div class="brand">森 · 授权后台</div>' +
         '<h2>设置后台口令</h2><p>第一次使用，先设一个只有你知道的口令（至少 ' + minLen + ' 位）。浏览器不会替你记住它。</p>' +
-        '<form id="setupForm"><input id="pw1" type="password" autocomplete="new-password" aria-label="设置口令" placeholder="设置口令" minlength="' + minLen + '" required>' +
-        '<input id="pw2" type="password" autocomplete="new-password" aria-label="再输入一次" placeholder="再输入一次" style="margin-top:10px" minlength="' + minLen + '" required>' +
+        '<form id="setupForm">' +
+        '<div class="pw-wrap"><input id="pw1" type="password" autocomplete="new-password" aria-label="设置口令" placeholder="设置口令" minlength="' + minLen + '" required>' +
+        '<button type="button" class="pw-toggle" data-pw aria-label="显示口令">' + icon('eye') + '</button></div>' +
+        '<div class="pw-wrap" style="margin-top:10px"><input id="pw2" type="password" autocomplete="new-password" aria-label="再输入一次" placeholder="再输入一次" minlength="' + minLen + '" required>' +
+        '<button type="button" class="pw-toggle" data-pw aria-label="显示口令">' + icon('eye') + '</button></div>' +
         '<div class="field-error" id="gateErr"></div>' +
         '<button class="btn btn--primary" type="submit">保存并进入</button></form>' +
         '<p class="hint">忘了口令：在服务器执行 <code>python3 sen_admin.py reset-auth</code>，回到这里重设。</p></section></div>';
     }
     return '<div class="gate-wrap"><section class="gate"><div class="brand">森 · 授权后台</div>' +
       '<h2>输入口令</h2><p>用初始化时设置的口令登录，会话记住 30 天。</p>' +
-      '<form id="gateForm"><input id="adminPw" type="password" autocomplete="current-password" aria-label="后台口令" placeholder="口令" required>' +
+      '<form id="gateForm"><div class="pw-wrap"><input id="adminPw" type="password" autocomplete="current-password" aria-label="后台口令" placeholder="口令" required>' +
+      '<button type="button" class="pw-toggle" data-pw aria-label="显示口令">' + icon('eye') + '</button></div>' +
       '<div class="field-error" id="gateErr"></div>' +
       '<button class="btn btn--primary" type="submit">进入后台</button></form>' +
       '<p class="hint">连续输错 5 次会锁 60 秒。忘了口令：服务器上 <code>sen_admin.py reset-auth</code> 重设。</p></section></div>';
@@ -349,7 +370,7 @@
     if (!token) { document.body.dataset.gate = '1'; ab.hidden = true; view.innerHTML = viewGate(); var fi = $('#adminPw') || $('#pw1'); if (fi) fi.focus(); return; }
     if (!data) {
       ab.hidden = true;
-      view.innerHTML = lastError ? banner() + '<div class="empty">连不上服务</div>' : '<div class="empty"><span class="spinner"></span>加载中…</div>';
+      view.innerHTML = lastError ? banner() + '<div class="empty">连不上服务</div>' : skeletonView();
       return;
     }
     delete document.body.dataset.gate;
@@ -368,7 +389,8 @@
         if (el) {
           if (!lastAuthTs) el.textContent = '复核 —';
           else { var left = Math.max(0, 300 - Math.floor(Date.now() / 1000 - lastAuthTs));
-            el.textContent = left ? '复核 ' + Math.floor(left / 60) + ' 分 ' + pad(left % 60) + ' 秒' : '复核已到期'; }
+            el.textContent = left ? '复核 ' + Math.floor(left / 60) + ' 分 ' + pad(left % 60) + ' 秒' : '复核已到期';
+            el.dataset.expired = left ? '0' : '1'; }
         }
       })();
       ticker = setInterval(function () {
@@ -376,7 +398,8 @@
         if (!el) return;
         if (!lastAuthTs) el.textContent = '复核 —';
         else { var left = Math.max(0, 300 - Math.floor(Date.now() / 1000 - lastAuthTs));
-          el.textContent = left ? '复核 ' + Math.floor(left / 60) + ' 分 ' + pad(left % 60) + ' 秒' : '复核已到期'; }
+          el.textContent = left ? '复核 ' + Math.floor(left / 60) + ' 分 ' + pad(left % 60) + ' 秒' : '复核已到期';
+          el.dataset.expired = left ? '0' : '1'; }
       }, 1000);
     }
     clearInterval(autoTimer);
@@ -387,6 +410,15 @@
   document.addEventListener('click', function (e) {
     var link = e.target.closest('[data-link]');
     if (link) { e.preventDefault(); go(link.getAttribute('href')); return; }
+    var pwBtn = e.target.closest('[data-pw]');
+    if (pwBtn) {
+      var inp = pwBtn.parentNode.querySelector('input');
+      var show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      pwBtn.innerHTML = icon(show ? 'eyeOff' : 'eye');
+      pwBtn.setAttribute('aria-label', show ? '隐藏口令' : '显示口令');
+      return;
+    }
     var swRow = e.target.closest('.switch');
     if (swRow && settings) {
       var next = !settings.log_requests;
@@ -438,9 +470,10 @@
     }
     if (act === 'password') {
       openSheet({ title: '修改后台口令', desc: '改完其他设备上的会话会失效。',
-        fields: '<div class="fields"><input id="pwCur" type="password" autocomplete="current-password" aria-label="当前口令" placeholder="当前口令">' +
-                '<input id="pwNew" type="password" autocomplete="new-password" aria-label="新口令" placeholder="新口令（至少 ' + minLen + ' 位）">' +
-                '<input id="pwNew2" type="password" autocomplete="new-password" aria-label="再输一次新口令" placeholder="再输一次新口令"></div>',
+        fields: '<div class="fields">' +
+                '<div class="pw-wrap"><input id="pwCur" type="password" autocomplete="current-password" aria-label="当前口令" placeholder="当前口令">' + pwToggle() + '</div>' +
+                '<div class="pw-wrap"><input id="pwNew" type="password" autocomplete="new-password" aria-label="新口令" placeholder="新口令（至少 ' + minLen + ' 位）">' + pwToggle() + '</div>' +
+                '<div class="pw-wrap"><input id="pwNew2" type="password" autocomplete="new-password" aria-label="再输一次新口令" placeholder="再输一次新口令">' + pwToggle() + '</div></div>',
         confirm: '保存新口令',
         onOk: function (ov) {
           var cur = $('#pwCur', ov).value, nw = $('#pwNew', ov).value, nw2 = $('#pwNew2', ov).value;
