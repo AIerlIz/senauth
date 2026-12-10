@@ -154,6 +154,12 @@ def main():
         cdp.js("document.querySelector('[data-sheet=ok]').click()")
         check("生成后出现一次性提示", cdp.wait("document.body.innerText.includes('新 Secret')", 8))
 
+        print("\n[UI 3b] 删除 Secret 需二次确认")
+        cdp.js("document.querySelector('.secret-del').click()")
+        check("确认弹层提示影响所有设备", cdp.wait("document.body.innerText.includes('所有设备会立即失去授权')", 5))
+        cdp.js("document.querySelector('[data-sheet=cancel]').click()")
+        check("取消后 Secret 仍在", cdp.js("document.querySelectorAll('.secret-del').length > 0"))
+
         print("\n[UI 4] 设置页导航与开关")
         cdp.js("document.querySelector('.nav-btn').click()")
         check("进入设置页", cdp.wait("document.body.innerText.includes('修改后台口令')", 6))

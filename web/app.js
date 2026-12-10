@@ -25,7 +25,7 @@
     eye: 'ic-tabler-eye-outline', eyeOff: 'ic-tabler-eye-off-outline', x: 'ic-tabler-x-outline',
     alert: 'ic-tabler-alert-triangle-outline', plus: 'ic-tabler-plus-outline',
     chev: 'ic-tabler-chevron-right-outline', edit: 'ic-tabler-pencil-outline', refresh: 'ic-tabler-refresh-outline', key: 'ic-tabler-key-outline',
-    back: 'ic-tabler-arrow-left-outline', home: 'ic-tabler-home-outline', download: 'ic-tabler-download-outline'
+    back: 'ic-tabler-arrow-left-outline', home: 'ic-tabler-home-outline', download: 'ic-tabler-download-outline', trash: 'ic-tabler-trash-outline'
   };
   function pwToggle() {
     return '<button type="button" class="pw-toggle" data-pw aria-label="显示口令">' + icon('eye') + '</button>';
@@ -298,9 +298,10 @@
           '<button class="act" data-act="unbind" data-uid="' + esc(b.alipay_uid) + '">解绑</button></div>';
       }).join('') || '<p class="hint">还没有绑定 UID。</p>';
       var secRows = secrets.map(function (x) {
-        return '<div class="secret-row"><div class="m"><span class="secret-val">' + esc(mask(x.secret)) + '</span>' +
-          '<span class="meta">' + (x.last_used_at ? '最近使用 ' + ago(x.last_used_at) : '创建 ' + fmtIso(x.created_at)) + '</span></div>' +
-          '<button class="copy-btn" data-act="copy" data-value="' + esc(x.secret) + '" aria-label="复制 Secret">' + icon('copy') + '复制</button></div>';
+        return '<div class="secret-row"><button class="secret-copy" data-act="copy" data-value="' + esc(x.secret) + '" aria-label="复制 Secret" title="点击复制">' +
+          icon('copy') + '<span class="secret-val">' + esc(mask(x.secret)) + '</span></button>' +
+          '<button class="secret-del" data-act="revoke" data-secret="' + esc(x.secret) + '" data-label="' + esc(x.note || '') + '" aria-label="删除 Secret">' + icon('trash') + '</button>' +
+          '<span class="meta">' + (x.last_used_at ? '最近使用 ' + ago(x.last_used_at) : '创建 ' + fmtIso(x.created_at)) + '</span></div>';
       }).join('') || '<p class="hint">还没有 Secret。</p>';
       var addUid = binds.length ? '' : '<button class="cta" style="margin-top:16px" data-act="bind">添加支付宝 UID</button>';
       return '<section class="tile tile--wide">' + head + sub + '<div style="margin-top:12px">' + uidRows + '</div>' +
@@ -495,6 +496,14 @@
           if (!name) { $('#sheetErr', ov).textContent = '备注不能为空'; return false; }
           return api('bind', { uid: luid, label: name }).then(function () { toast('备注已更新', 'ok'); return loadState(); });
         } });
+      return;
+    }
+    if (act === 'revoke') {
+      var sec = el.dataset.secret, lab = el.dataset.label || '';
+      confirmSheet({ title: '删除这个 Secret？',
+        desc: (lab ? '「' + lab + '」· ' : '') + '使用这个 Secret 的所有设备会立即失去授权，需要重新生成并配置；支付宝 UID 绑定不会删除。',
+        confirm: '删除 Secret', danger: true,
+        onOk: function () { return api('revoke', { secret: sec }).then(function () { toast('Secret 已删除', 'ok'); return loadState(); }); } });
       return;
     }
     if (act === 'unbind') {

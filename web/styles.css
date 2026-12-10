@@ -337,3 +337,18 @@ body.sheet-open { overflow: hidden; }
 /* 解绑做成按钮 */
 .uid .act { min-height: 36px; padding: 0 12px; border-radius: 10px; background: var(--color-surface-2); color: var(--color-danger); font-weight: 500; }
 .uid .act:active { filter: brightness(.96); }
+/* 统一按钮语言 */
+.cta, .btn--primary { background: var(--color-action); color: var(--color-action-ink); border-radius: 14px; min-height: 46px; font-weight: 600; }
+.ghost, .btn--ghost { background: var(--color-surface-2); color: var(--color-text); border-radius: 14px; min-height: 46px; font-weight: 600; }
+.btn--danger { background: var(--color-danger); color: #fff; border-radius: 14px; min-height: 46px; }
+.dock-icon { border-radius: 14px; }
+.act, .chip, .copy-btn, .secret-del { border-radius: 10px; min-height: 36px; background: var(--color-surface-2); }
+/* Secret 行：点文本复制 + 删除 */
+.secret-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; }
+.secret-row .meta { grid-column: 1; }
+.secret-copy { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; text-align: left; color: var(--color-text); min-width: 0; }
+.secret-copy .icon { width: 14px; height: 14px; stroke: var(--color-muted); fill: none; stroke-width: 1.8; flex: none; }
+.secret-copy .secret-val { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.secret-copy:hover .secret-val { color: var(--color-primary); }
+.secret-del { grid-column: 2; grid-row: 1 / span 2; width: 40px; height: 40px; display: grid; place-items: center; color: var(--color-danger); }
+.secret-del .icon { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.8; }
