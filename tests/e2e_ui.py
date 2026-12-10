@@ -121,7 +121,7 @@ def main():
         check("点一下可显示完整 UID", cdp.wait("document.body.innerText.includes('2088000000000001')", 5))
 
         print("\n[UI 2b] 修改设备备注")
-        cdp.js("document.querySelector('.tag-btn').click()")
+        cdp.js("document.querySelector('.uid-label').click()")
         check("备注弹层打开", cdp.wait("!!document.querySelector('#labelInput')", 5))
         cdp.js("document.querySelector('#labelInput').value='改过的备注'")
         cdp.js("document.querySelector('[data-sheet=ok]').click()")

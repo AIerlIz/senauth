@@ -24,7 +24,7 @@
     gear: 'ic-tabler-settings-outline', copy: 'ic-tabler-copy-outline', check: 'ic-tabler-check-outline',
     eye: 'ic-tabler-eye-outline', eyeOff: 'ic-tabler-eye-off-outline', x: 'ic-tabler-x-outline',
     alert: 'ic-tabler-alert-triangle-outline', plus: 'ic-tabler-plus-outline',
-    chev: 'ic-tabler-chevron-right-outline', edit: 'ic-tabler-pencil-outline', refresh: 'ic-tabler-refresh-outline',
+    chev: 'ic-tabler-chevron-right-outline', edit: 'ic-tabler-pencil-outline', refresh: 'ic-tabler-refresh-outline', key: 'ic-tabler-key-outline',
     back: 'ic-tabler-arrow-left-outline', home: 'ic-tabler-home-outline'
   };
   function icon(name, cls) {
@@ -64,8 +64,12 @@
       .catch(function (e) { if (e instanceof TypeError) lastError = '网络不通，检查服务是否在线'; throw e; })
       .finally(function () { inflight--; var b = $('#refreshBtn'); if (b) b.classList.toggle('spin', inflight > 0); });
   }
-  function loadState() {
-    return api('state', {}).then(function (j) { data = j; fetchedAt = Date.now(); lastError = ''; render(); return j; })
+  function loadState(soft) {
+    return api('state', {}).then(function (j) {
+      data = j; fetchedAt = Date.now(); lastError = '';
+      if (soft && route() === 'overview' && !sheetOpen && $('#statReq')) patchOverview(); else render();
+      return j;
+    })
       .catch(function (e) {
         if (e.message === '口令无效') { token = ''; localStorage.removeItem(TOKEN_KEY); data = null; render(); }
         else { lastError = e.message || '加载失败'; render(); }
@@ -195,6 +199,18 @@
   function lastAuth() { var rows = ((data && data.log) || []).filter(function (x) { return x.path.indexOf('/auth/') >= 0; }); return rows[0] || null; }
 
   /* ---------------------------------------------------------- 概览 */
+  function logRowsHTML(logs) {
+    var rows = logs.slice(0, logExpanded ? 30 : 6);
+    return rows.map(function (r) {
+      var p = String(r.path || '').replace('/api/v1/client', '') || '/';
+      var ok = r.status < 400;
+      return '<div class="log-row"><span class="dot' + (ok ? ' ok' : ' bad') + '"></span>' +
+        '<span class="mono log-t">' + fmtClock(r.ts) + '</span>' +
+        '<span class="log-p mono">' + esc(p) + '</span>' +
+        '<span class="mono log-ms">' + (r.ms || 0) + 'ms</span></div>';
+    }).join('') || '<p class="hint">还没有请求。</p>';
+  }
+
   function viewOverview() {
     var svc = data.service;
     var last = lastAuth();
@@ -209,7 +225,8 @@
     if (!users.length) {
       return banner() + '<div class="grid"><section class="tile tile--wide">' +
         '<div class="tile-head"><h2>当前账号</h2><span class="status" data-off>未绑定</span></div>' +
-        '<h2 style="margin-top:6px">还没有 Secret</h2>' +
+        '<div class="empty-icon">' + icon('key') + '</div>' +
+        '<h2 style="margin-top:2px">还没有 Secret</h2>' +
         '<p class="who-sub">生成一个 Secret 填进模块；再回来添加这台设备的支付宝 UID。</p>' +
         '<button class="cta" style="margin-top:20px" data-act="secret">生成 Secret</button>' +
         '</section></div>';
@@ -228,16 +245,17 @@
         : 'Secret 已就绪，接下来添加这台设备的支付宝 UID') + '</p>';
       var uidRows = binds.map(function (b) {
         var show = !!revealedUids[b.alipay_uid];
-        return '<div class="uid"><button class="uid-val mono" data-act="reveal-uid" data-uid="' + esc(b.alipay_uid) + '" aria-pressed="' + show + '" title="点击' + (show ? '隐藏' : '显示') + '完整 UID">' +
-          esc(show ? b.alipay_uid : maskUid(b.alipay_uid)) + '</button>' +
-          '<button class="tag tag-btn" data-act="label" data-uid="' + esc(b.alipay_uid) + '" data-label="' + esc(b.label && b.label !== b.alipay_uid ? b.label : '') + '" aria-label="修改备注：' + esc(b.label && b.label !== b.alipay_uid ? b.label : '支付宝') + '">' +
+        return '<div class="uid"><div class="uid-main">' +
+          '<button class="uid-label" data-act="label" data-uid="' + esc(b.alipay_uid) + '" data-label="' + esc(b.label && b.label !== b.alipay_uid ? b.label : '') + '" aria-label="修改备注：' + esc(b.label && b.label !== b.alipay_uid ? b.label : '支付宝') + '">' +
           esc(b.label && b.label !== b.alipay_uid ? b.label : '支付宝') + '</button>' +
+          '<button class="uid-val mono" data-act="reveal-uid" data-uid="' + esc(b.alipay_uid) + '" aria-pressed="' + show + '" title="点击' + (show ? '隐藏' : '显示') + '完整 UID">' +
+          esc(show ? b.alipay_uid : maskUid(b.alipay_uid)) + '</button></div>' +
           '<button class="act" data-act="unbind" data-uid="' + esc(b.alipay_uid) + '">解绑</button></div>';
       }).join('') || '<p class="hint">还没有绑定 UID。</p>';
       var secRows = secrets.map(function (x) {
         return '<div class="secret-row"><div class="m"><span class="secret-val">' + esc(mask(x.secret)) + '</span>' +
           '<span class="meta">' + (x.last_used_at ? '最近使用 ' + ago(x.last_used_at) : '创建 ' + fmtIso(x.created_at)) + '</span></div>' +
-          '<button class="icon-btn" data-act="copy" data-value="' + esc(x.secret) + '" aria-label="复制 Secret">' + icon('copy') + '</button></div>';
+          '<button class="copy-btn" data-act="copy" data-value="' + esc(x.secret) + '" aria-label="复制 Secret">' + icon('copy') + '复制</button></div>';
       }).join('') || '<p class="hint">还没有 Secret。</p>';
       var addUid = binds.length ? '' : '<button class="cta" style="margin-top:16px" data-act="bind">添加支付宝 UID</button>';
       return '<section class="tile tile--wide">' + head + sub + '<div style="margin-top:12px">' + uidRows + '</div>' +
@@ -245,36 +263,39 @@
     }).join('');
 
     var stats = anyBinding ? '<div class="stats-row">' +
-      '<section class="tile tile--stat"><b>' + svc.requests + '</b><span>今日校验</span></section>' +
-      '<section class="tile tile--stat"><b>' + svc.failed + '</b><span>失败</span></section>' +
-      '<section class="tile tile--stat"><b>' + (svc.p50 || 0) + '<small>ms</small></b><span>中位延迟</span></section>' +
+      '<section class="tile tile--stat"><b id="statReq">' + svc.requests + '</b><span>今日校验</span></section>' +
+      '<section class="tile tile--stat"><b id="statFail">' + svc.failed + '</b><span>失败</span></section>' +
+      '<section class="tile tile--stat"><b id="statP50">' + (svc.p50 || 0) + '<small>ms</small></b><span>中位延迟</span></section>' +
       '</div>' : '';
 
     var logs = data.log || [];
-    var rows = logs.slice(0, logExpanded ? 30 : 6);
-    var logTile = '<section class="tile tile--wide"><div class="tile-head"><h2>最近请求</h2>' +
-      '<span class="tag mono">' + logs.length + '</span></div>' +
-      (rows.map(function (r) {
-        var p = String(r.path || '').replace('/api/v1/client', '') || '/';
-        var ok = r.status < 400;
-        return '<div class="log-row"><span class="dot' + (ok ? ' ok' : ' bad') + '"></span>' +
-          '<span class="mono log-t">' + fmtClock(r.ts) + '</span>' +
-          '<span class="log-p mono">' + esc(p) + '</span>' +
-          '<span class="mono log-ms">' + (r.ms || 0) + 'ms</span></div>';
-      }).join('') || '<p class="hint">还没有请求。</p>') +
+    var logTile = '<section class="log-section"><h3>最近请求 · ' + logs.length + '</h3>' +
+      '<div id="logList">' + logRowsHTML(logs) + '</div>' +
       (logs.length > 6 ? '<button class="link" data-act="toggle-log">' + (logExpanded ? '收起' : '显示全部') + '</button>' : '') +
       '</section>';
 
     var reveal = lastIssued ? '<div class="reveal" style="margin-top:12px"><div class="reveal-head"><b>新 Secret（只显示一次）</b>' +
       '<button class="icon-btn" data-act="dismiss-secret" aria-label="关闭">' + icon('x') + '</button></div>' +
-      '<code>' + esc(lastIssued) + '</code><button class="btn btn--primary" data-act="copy" data-value="' + esc(lastIssued) + '">复制</button></div>' : '';
+      '<code>' + esc(lastIssued) + '</code><button class="btn btn--action" data-act="copy" data-value="' + esc(lastIssued) + '">复制</button></div>' : '';
 
     var dock = totalSecrets === 0
       ? '<div class="actionbar single"><button class="cta" data-act="secret">生成 Secret</button></div>'
-      : '<div class="actionbar"><button class="ghost" data-act="secret">＋Secret</button>' +
-        '<button class="cta" data-act="bind">＋UID</button></div>';
+      : '<div class="actionbar"><button class="cta" data-act="bind">＋ 添加 UID</button>' +
+        '<button class="dock-icon" data-act="secret" aria-label="新增 Secret">' + icon('key') + '</button></div>';
 
     return banner() + '<div class="grid">' + tiles + stats + logTile + '</div>' + reveal + dock;
+  }
+
+  function patchOverview() {
+    var svc = data.service, last = lastAuth();
+    lastAuthTs = last ? last.ts : 0;
+    var set = function (id, v) { var el = $('#' + id); if (el) el.innerHTML = v; };
+    set('statReq', svc.requests);
+    set('statFail', svc.failed);
+    set('statP50', (svc.p50 || 0) + '<small>ms</small>');
+    var logs = data.log || [];
+    var list = $('#logList'); if (list) list.innerHTML = logRowsHTML(logs);
+    var h = document.querySelector('.log-section h3'); if (h) h.textContent = '最近请求 · ' + logs.length;
   }
 
   /* ---------------------------------------------------------- 设置 */
@@ -282,17 +303,15 @@
     if (!settings) return '<div class="empty"><span class="spinner"></span>加载设置…</div>';
     var svc = data.service, st = settings;
     return banner() +
-      '<div class="grid">' +
-      '<section class="tile tile--wide"><div class="tile-head"><h2>口令</h2></div>' +
+      '<div class="grid"><section class="tile tile--wide">' +
+      '<div class="group"><h3>口令</h3></div>' +
         '<button class="row" data-act="password"><span class="m">修改后台口令<span class="s">至少 ' + minLen + ' 位 · 修改后其他设备需重新登录</span></span>' + icon('chev', 'chev') + '</button>' +
         '<button class="row" data-act="logout"><span class="m">退出登录<span class="s">撤销当前浏览器会话</span></span>' + icon('chev', 'chev') + '</button>' +
-      '</section>' +
-      '<section class="tile tile--wide"><div class="tile-head"><h2>运行</h2><span class="status">运行中</span></div>' +
+      '<div class="group"><h3>运行</h3><span class="status">运行中</span></div>' +
         '<div class="row"><span class="m">记录请求日志<span class="s">保留 30 天 · 用于复核与排查</span></span>' +
           '<button class="switch" role="switch" aria-checked="' + (!!st.log_requests) + '" aria-label="记录请求日志"></button></div>' +
         '<button class="row danger" data-act="restart"><span class="m">重启授权服务<span class="s">客户端会自动重连</span></span></button>' +
-      '</section>' +
-      '<section class="tile tile--wide"><div class="tile-head"><h2>关于</h2></div>' +
+      '<div class="group"><h3>关于</h3></div>' +
         '<div class="row"><span class="m">版本</span><span class="v mono">v' + esc(svc.version) + '</span></div>' +
         '<div class="row"><span class="m">对外地址</span><span class="v mono">' + esc((svc.public_url || '').replace(/^https?:\/\//, '')) + '</span></div>' +
         '<div class="row"><span class="m">运行时长</span><span class="v">' + uptime(svc.uptime_s) + '</span></div>' +
@@ -355,7 +374,7 @@
       }, 1000);
     }
     clearInterval(autoTimer);
-    autoTimer = setInterval(function () { if (token && !document.hidden && !sheetOpen && route() === 'overview') loadState(); }, 15000);
+    autoTimer = setInterval(function () { if (token && !document.hidden && !sheetOpen && route() === 'overview') loadState(true); }, 15000);
   }
 
   /* ---------------------------------------------------------- 动作 */
@@ -454,6 +473,10 @@
       api('setup', { password: p1 }).then(function (j) { if (!j.token) throw new Error('初始化失败'); initialized = true; enterApp(j.token); toast('后台已初始化', 'ok'); }).catch(function (e2) { err.textContent = e2.message; });
     }
   });
+  window.addEventListener('scroll', function () {
+    document.body.dataset.scrolled = window.scrollY > 16 ? '1' : '0';
+  }, { passive: true });
+
   window.addEventListener('popstate', function () {
     if (sheetOpen) { closeSheet(true, true); return; }
     render();
