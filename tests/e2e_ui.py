@@ -132,7 +132,7 @@ def main():
         st1 = cdp.js("document.querySelector('.switch').getAttribute('aria-checked')")
         cdp.js("document.querySelector('.switch').click()")
         check("开关状态翻转", cdp.wait(f"document.querySelector('.switch').getAttribute('aria-checked') !== '{st1}'"))
-        cdp.js("document.querySelector('.back').click()")
+        cdp.js("document.querySelector('.nav-btn').click()")
         check("返回概览", cdp.wait("document.body.innerText.includes('概览') && !!document.querySelector('[data-act=bind]')", 6))
 
         print("\n[UI 5] 退出登录")

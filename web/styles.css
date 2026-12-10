@@ -238,3 +238,12 @@ body[data-gate="1"] #view { padding: 0; }
 .uid-val:hover { color: var(--color-primary); }
 .tile .status { background: var(--color-surface-2); box-shadow: none; }
 .actionbar.single { grid-template-columns: 1fr; }
+/* 最近请求 */
+.log-row { display: flex; align-items: center; gap: 10px; min-height: 44px; border-top: 1px solid var(--color-line); }
+.log-row:first-of-type { border-top: 0; }
+.dot { width: 6px; height: 6px; border-radius: 50%; flex: none; }
+.dot.ok { background: var(--color-success); }
+.dot.bad { background: var(--color-danger); }
+.log-t { color: var(--color-muted); font-size: var(--text-xs); width: 40px; }
+.log-p { flex: 1; min-width: 0; font-size: var(--text-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.log-ms { color: var(--color-muted); font-size: var(--text-xs); }

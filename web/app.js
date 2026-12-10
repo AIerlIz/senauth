@@ -15,7 +15,7 @@
   }
 
   var data = null, settings = null, lastIssued = '', lastAuthTs = 0;
-  var revealedUids = {};
+  var revealedUids = {}, logExpanded = false;
   var fetchedAt = 0, lastError = '', inflight = 0;
   var ticker = null, autoTimer = null, settingsLoading = false;
   var sheetOpen = false, lastFocus = null, initialized = null, minLen = 6;
@@ -24,7 +24,8 @@
     gear: 'ic-tabler-settings-outline', copy: 'ic-tabler-copy-outline', check: 'ic-tabler-check-outline',
     eye: 'ic-tabler-eye-outline', eyeOff: 'ic-tabler-eye-off-outline', x: 'ic-tabler-x-outline',
     alert: 'ic-tabler-alert-triangle-outline', plus: 'ic-tabler-plus-outline',
-    chev: 'ic-tabler-chevron-right-outline', edit: 'ic-tabler-pencil-outline', refresh: 'ic-tabler-refresh-outline'
+    chev: 'ic-tabler-chevron-right-outline', edit: 'ic-tabler-pencil-outline', refresh: 'ic-tabler-refresh-outline',
+    back: 'ic-tabler-arrow-left-outline', home: 'ic-tabler-home-outline'
   };
   function icon(name, cls) {
     return '<svg class="icon ' + (cls || '') + '" aria-hidden="true"><use href="/admin/assets/icons.svg#' + ICONS[name] + '"></use></svg>';
@@ -172,8 +173,9 @@
   function renderAppbar(r) {
     var ab = $('#appbar');
     if (r === 'settings') {
-      ab.innerHTML = '<a class="back" href="/admin" data-link>← 概览</a><div class="eyebrow">SEN AUTH</div>' +
-        '<div class="ab-row"><h1>设置</h1><span class="status">运行中</span></div>';
+      ab.innerHTML = '<div class="eyebrow">SEN AUTH</div>' +
+        '<div class="ab-row"><h1>设置</h1><div class="head-actions">' +
+        '<a class="nav-btn" href="/admin" data-link aria-label="返回概览">' + icon('home') + '</a></div></div>';
     } else {
       var binds = ((data && data.users[0] && data.users[0].bindings) || []).length;
       ab.innerHTML = '<div class="eyebrow">SEN AUTH</div><div class="ab-row"><h1>概览</h1>' +
@@ -197,11 +199,9 @@
       return n + (u.secrets || []).filter(function (x) { return x.status === 0; }).length;
     }, 0);
 
-    var fresh = '<div class="fresh" style="margin-bottom:8px">' + freshText() + '</div>';
-
     // 第一步：还没有账号/Secret
     if (!users.length) {
-      return banner() + fresh + '<div class="grid"><section class="tile tile--wide">' +
+      return banner() + '<div class="grid"><section class="tile tile--wide">' +
         '<div class="tile-head"><h2>当前账号</h2><span class="status" data-off>未绑定</span></div>' +
         '<h2 style="margin-top:6px">还没有 Secret</h2>' +
         '<p class="who-sub">生成一个 Secret 填进模块；再回来添加这台设备的支付宝 UID。</p>' +
@@ -244,6 +244,21 @@
       '<section class="tile tile--stat"><b>' + (svc.p50 || 0) + '<small>ms</small></b><span>中位延迟</span></section>' +
       '</div>' : '';
 
+    var logs = data.log || [];
+    var rows = logs.slice(0, logExpanded ? 30 : 6);
+    var logTile = '<section class="tile tile--wide"><div class="tile-head"><h2>最近请求</h2>' +
+      '<span class="tag mono">' + logs.length + '</span></div>' +
+      (rows.map(function (r) {
+        var p = String(r.path || '').replace('/api/v1/client', '') || '/';
+        var ok = r.status < 400;
+        return '<div class="log-row"><span class="dot' + (ok ? ' ok' : ' bad') + '"></span>' +
+          '<span class="mono log-t">' + fmtClock(r.ts) + '</span>' +
+          '<span class="log-p mono">' + esc(p) + '</span>' +
+          '<span class="mono log-ms">' + (r.ms || 0) + 'ms</span></div>';
+      }).join('') || '<p class="hint">还没有请求。</p>') +
+      (logs.length > 6 ? '<button class="link" data-act="toggle-log">' + (logExpanded ? '收起' : '显示全部') + '</button>' : '') +
+      '</section>';
+
     var reveal = lastIssued ? '<div class="reveal" style="margin-top:12px"><div class="reveal-head"><b>新 Secret（只显示一次）</b>' +
       '<button class="icon-btn" data-act="dismiss-secret" aria-label="关闭">' + icon('x') + '</button></div>' +
       '<code>' + esc(lastIssued) + '</code><button class="btn btn--primary" data-act="copy" data-value="' + esc(lastIssued) + '">复制</button></div>' : '';
@@ -253,7 +268,7 @@
       : '<div class="actionbar"><button class="ghost" data-act="secret">＋Secret</button>' +
         '<button class="cta" data-act="bind">＋UID</button></div>';
 
-    return banner() + fresh + '<div class="grid">' + tiles + stats + '</div>' + reveal + dock;
+    return banner() + '<div class="grid">' + tiles + stats + logTile + '</div>' + reveal + dock;
   }
 
   /* ---------------------------------------------------------- 设置 */
@@ -266,7 +281,7 @@
         '<button class="row" data-act="password"><span class="m">修改后台口令<span class="s">至少 ' + minLen + ' 位 · 修改后其他设备需重新登录</span></span>' + icon('chev', 'chev') + '</button>' +
         '<button class="row" data-act="logout"><span class="m">退出登录<span class="s">撤销当前浏览器会话</span></span>' + icon('chev', 'chev') + '</button>' +
       '</section>' +
-      '<section class="tile tile--wide"><div class="tile-head"><h2>运行</h2></div>' +
+      '<section class="tile tile--wide"><div class="tile-head"><h2>运行</h2><span class="status">运行中</span></div>' +
         '<div class="row"><span class="m">记录请求日志<span class="s">保留 30 天 · 用于复核与排查</span></span>' +
           '<button class="switch" role="switch" aria-checked="' + (!!st.log_requests) + '" aria-label="记录请求日志"></button></div>' +
         '<button class="row danger" data-act="restart"><span class="m">重启授权服务<span class="s">客户端会自动重连</span></span></button>' +
@@ -324,7 +339,6 @@
           else { var left = Math.max(0, 300 - Math.floor(Date.now() / 1000 - lastAuthTs));
             el.textContent = left ? '复核 ' + Math.floor(left / 60) + ' 分 ' + pad(left % 60) + ' 秒' : '复核已到期'; }
         }
-        var f = $('.fresh'); if (f) f.textContent = freshText();
       })();
       ticker = setInterval(function () {
         var el = $('#countdown');
@@ -332,7 +346,6 @@
         if (!lastAuthTs) el.textContent = '复核 —';
         else { var left = Math.max(0, 300 - Math.floor(Date.now() / 1000 - lastAuthTs));
           el.textContent = left ? '复核 ' + Math.floor(left / 60) + ' 分 ' + pad(left % 60) + ' 秒' : '复核已到期'; }
-        var f = $('.fresh'); if (f) f.textContent = freshText();
       }, 1000);
     }
     clearInterval(autoTimer);
@@ -362,6 +375,7 @@
       return;
     }
     if (act === 'reveal-uid') { revealedUids[el.dataset.uid] = !revealedUids[el.dataset.uid]; render(); return; }
+    if (act === 'toggle-log') { logExpanded = !logExpanded; render(); return; }
     if (act === 'dismiss-secret') { lastIssued = ''; render(); return; }
     if (act === 'bind') { bindSheet().then(function (ok) { if (ok) render(); }); return; }
     if (act === 'secret') { secretSheet().then(function (ok) { if (ok) render(); }); return; }
