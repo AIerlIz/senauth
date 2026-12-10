@@ -1,0 +1,73 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  GO_VERSION: "1.24"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: go vet
+        run: go vet ./...
+      - name: go test
+        run: go test ./...
+      - name: build
+        run: CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o sen .
+
+  image:
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: login ghcr.io
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: login docker hub（有变量才执行）
+        if: ${{ vars.DOCKERHUB_USERNAME != '' }}
+        uses: docker/login-action@v3
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: compute tags
+        id: tags
+        run: |
+          TAGS="ghcr.io/${GITHUB_REPOSITORY}:latest,ghcr.io/${GITHUB_REPOSITORY}:${GITHUB_SHA::12}"
+          if [ -n "${{ vars.DOCKERHUB_USERNAME }}" ]; then
+            TAGS="$TAGS,docker.io/${{ vars.DOCKERHUB_USERNAME }}/senauth:latest,docker.io/${{ vars.DOCKERHUB_USERNAME }}/senauth:${GITHUB_SHA::12}"
+          fi
+          echo "list=$TAGS" >> "$GITHUB_OUTPUT"
+
+      - name: build and push（amd64 + arm64）
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.list }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

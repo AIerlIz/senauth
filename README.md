@@ -7,6 +7,15 @@
 - 纯 Go SQLite（`modernc.org/sqlite`，无 cgo）；AES-GCM / SHA-256 / HMAC 全部标准库
 - 明文 HTTP 监听 18080，TLS 交给反向代理（Lucky / nginx / Caddy）
 
+## 镜像
+
+- GitHub Container Registry：`ghcr.io/aierliz/senauth:latest`（CI 自动构建 amd64 + arm64）
+- Docker Hub：`<你的用户名>/senauth:latest`（在仓库 Variables 里设置 `DOCKERHUB_USERNAME`、Secrets 里设置 `DOCKERHUB_TOKEN` 后自动推送）
+
+```bash
+docker pull ghcr.io/aierliz/senauth:latest
+```
+
 ## 构建
 
 ```bash
