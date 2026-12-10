@@ -237,3 +237,4 @@ body[data-gate="1"] #view { padding: 0; }
 .uid-val { font-family: var(--font-mono); font-size: var(--text-sm); color: var(--color-text); text-align: left; letter-spacing: -.01em; min-height: 44px; display: inline-flex; align-items: center; }
 .uid-val:hover { color: var(--color-primary); }
 .tile .status { background: var(--color-surface-2); box-shadow: none; }
+.actionbar.single { grid-template-columns: 1fr; }

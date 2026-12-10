@@ -203,12 +203,11 @@
     // 第一步：还没有账号/Secret
     if (!users.length) {
       return banner() + fresh + '<div class="grid"><section class="tile tile--wide">' +
-        '<div class="tile-head"><h2>当前账号</h2><span class="status" data-off>未初始化</span></div>' +
-        '<h2 style="margin-top:6px">先生成 Secret</h2>' +
-        '<p class="who-sub">Secret 是模块登录用的钥匙，生成后复制到手机；再回来添加这台设备的支付宝 UID。</p>' +
+        '<div class="tile-head"><h2>当前账号</h2><span class="status" data-off>未绑定</span></div>' +
+        '<h2 style="margin-top:6px">还没有 Secret</h2>' +
+        '<p class="who-sub">生成一个 Secret 填进模块；再回来添加这台设备的支付宝 UID。</p>' +
         '<button class="cta" style="margin-top:20px" data-act="secret">生成 Secret</button>' +
-        '</section></div>' +
-        '<div class="actionbar"><button class="cta" data-act="secret">＋Secret</button></div>';
+        '</section></div>';
     }
 
     var tiles = users.map(function (u, idx) {
@@ -251,7 +250,7 @@
       '<code>' + esc(lastIssued) + '</code><button class="btn btn--primary" data-act="copy" data-value="' + esc(lastIssued) + '">复制</button></div>' : '';
 
     var dock = totalSecrets === 0
-      ? '<div class="actionbar"><button class="cta" data-act="secret">生成 Secret</button></div>'
+      ? '<div class="actionbar single"><button class="cta" data-act="secret">生成 Secret</button></div>'
       : '<div class="actionbar"><button class="ghost" data-act="secret">＋Secret</button>' +
         '<button class="cta" data-act="bind">＋UID</button></div>';
 
