@@ -632,6 +632,9 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, path string, body
 func (s *Server) adminHTML() resp {
 	b, err := os.ReadFile(filepath.Join(s.webDir, "index.html"))
 	if err != nil { return resp{status: 500, raw: []byte("missing web/index.html"), ctype: "text/plain; charset=UTF-8"} }
+	if icons, ierr := os.ReadFile(filepath.Join(s.webDir, "icons.svg")); ierr == nil {
+		b = []byte(strings.Replace(string(b), "<!--ICONS-->", string(icons), 1))
+	}
 	return resp{status: 200, raw: b, ctype: "text/html; charset=UTF-8"}
 }
 

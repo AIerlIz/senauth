@@ -28,7 +28,7 @@
     back: 'ic-tabler-arrow-left-outline', home: 'ic-tabler-home-outline'
   };
   function icon(name, cls) {
-    return '<svg class="icon ' + (cls || '') + '" aria-hidden="true"><use href="/admin/assets/icons.svg#' + ICONS[name] + '"></use></svg>';
+    return '<svg class="icon ' + (cls || '') + '" aria-hidden="true"><use href="#' + ICONS[name] + '"></use></svg>';
   }
 
   /* ---------------------------------------------------------- 工具 */
