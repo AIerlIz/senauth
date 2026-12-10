@@ -26,9 +26,18 @@ docker build -t sen-auth:go .                    # 镜像（多阶段）
 ## 运行
 
 ```bash
-mkdir -p deploy/data
-cp /path/to/sen.db deploy/data/sen.db     # 可选：接管已有数据库
-cd deploy && docker compose up -d
+# 用发布好的镜像（多架构，约 10 MB）
+docker compose pull
+docker compose up -d
+
+# 或从源码构建
+docker compose -f deploy/docker-compose.build.yml up -d --build
+```
+
+数据目录默认 `./data`（SQLite），首次可把旧库放进去接管：
+
+```bash
+mkdir -p data && cp /path/to/sen.db data/sen.db
 ```
 
 - 数据卷 `./data:/data`，只读根文件系统 + `tmpfs /tmp`，非 root（10001）。

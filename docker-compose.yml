@@ -1,0 +1,26 @@
+# 直接用已发布的镜像（多架构）
+#   docker compose pull && docker compose up -d
+# 想从源码构建：docker compose -f deploy/docker-compose.build.yml up -d --build
+services:
+  sen-auth:
+    image: ghcr.io/aierliz/senauth:latest
+    container_name: sen-auth
+    ports:
+      - "18080:18080"
+    volumes:
+      - ./data:/data
+      # 需要改对外地址/端口时，复制 deploy/config.docker.json 为 ./config.json 再打开下面一行
+      # - ./config.json:/config.json:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    user: "10001:10001"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/sen", "healthcheck"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
