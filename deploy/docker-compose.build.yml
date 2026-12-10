@@ -8,7 +8,8 @@ services:
     ports:
       - "18080:18080"
     volumes:
-      - ./data:/data
+      - sen-data:/data
+      # - ./data:/data        # 宿主机目录需 chown -R 10001:10001 ./data
     read_only: true
     tmpfs:
       - /tmp
@@ -22,3 +23,6 @@ services:
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  sen-data:

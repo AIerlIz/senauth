@@ -8,8 +8,10 @@ services:
     ports:
       - "18080:18080"
     volumes:
-      - ./data:/data
-      # 需要改对外地址/端口时，复制 deploy/config.docker.json 为 ./config.json 再打开下面一行
+      # 默认命名卷，首次启动自动归属 10001，不需要 chown
+      - sen-data:/data
+      # 想用宿主机目录接管旧库：注释上面一行，改用下面两行，并 chown -R 10001:10001 ./data
+      # - ./data:/data
       # - ./config.json:/config.json:ro
     read_only: true
     tmpfs:
@@ -24,3 +26,6 @@ services:
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  sen-data:

@@ -1003,7 +1003,12 @@ func main() {
 	if err != nil { fmt.Fprintln(os.Stderr, "config:", err); os.Exit(1) }
 	if lr, ok := os.LookupEnv("SEN_LOG_REQUESTS"); ok { cfg.LogRequests = lr == "1" }
 	st, err := openStore(cfg.DB)
-	if err != nil { fmt.Fprintln(os.Stderr, "db:", err); os.Exit(1) }
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "db: %v\n", err)
+		fmt.Fprintf(os.Stderr, "提示：数据库目录必须可写。bind mount 时在宿主机执行 chown -R 10001:10001 <data目录>；\n")
+		fmt.Fprintf(os.Stderr, "      或改用命名卷（compose 默认 sen-data:/data）。当前路径：%s\n", cfg.DB)
+		os.Exit(1)
+	}
 	srv := &Server{cfg: cfg, store: st, started: time.Now(), webDir: cfg.WebDir, fails: map[string]failState{}}
 	if !st.hasPassword() {
 		if strings.TrimSpace(cfg.AdminToken) != "" {
