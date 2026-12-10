@@ -161,9 +161,9 @@
       '</select>';
   }
 
-  function bindSheet(secret) {
+  function bindSheet(secret, deviceName) {
     return openSheet({
-      title: '添加支付宝 UID', desc: '绑定到这台设备（' + (secret ? 'Secret ' + secret.slice(0, 10) + '…' : '当前设备') + '）。',
+      title: '添加支付宝 UID', desc: '绑定到「' + (deviceName || '当前设备') + '」，只影响这台设备的授权。',
       fields: '<div class="fields">' + userSelect('sheetUser') +
               '<input id="sheetUid" inputmode="numeric" autocomplete="off" aria-label="支付宝 UID" placeholder="16 位支付宝 UID">' +
               '<input id="sheetLabel" autocomplete="off" aria-label="设备备注" placeholder="设备备注（可选，如 主力机）"></div>',
@@ -306,7 +306,7 @@
         '<button class="secret-del" data-act="revoke" data-secret="' + esc(sec.secret) + '" data-label="' + esc(name) + '" data-count="' + binds.length + '" aria-label="删除这台设备">' + icon('trash') + '</button></div>' +
         '<span class="meta">' + (sec.last_used_at ? '最近使用 ' + ago(sec.last_used_at) : '创建 ' + fmtIso(sec.created_at)) + '</span>' +
         '<div style="margin-top:10px">' + uidRows + '</div>' +
-        '<button class="row-add" data-act="bind" data-secret="' + esc(sec.secret) + '">＋ 添加 UID</button>' +
+        '<button class="row-add" data-act="bind" data-secret="' + esc(sec.secret) + '" data-name="' + esc(name) + '">＋ 添加 UID</button>' +
         '</section>';
     }).join('');
 
@@ -483,7 +483,7 @@
       return;
     }
     if (act === 'dismiss-secret') { lastIssued = ''; render(); return; }
-    if (act === 'bind') { bindSheet(el.dataset.secret || '').then(function (ok) { if (ok) render(); }); return; }
+    if (act === 'bind') { bindSheet(el.dataset.secret || '', el.dataset.name || '').then(function (ok) { if (ok) render(); }); return; }
     if (act === 'secret') { secretSheet().then(function (ok) { if (ok) render(); }); return; }
     if (act === 'label') {
       var luid = el.dataset.uid, cur = el.dataset.label || '';
@@ -594,11 +594,21 @@
       api('setup', { password: p1 }).then(function (j) { if (!j.token) throw new Error('初始化失败'); initialized = true; enterApp(j.token); toast('后台已初始化', 'ok'); }).catch(function (e2) { err.textContent = e2.message; });
     }
   });
+  var scrollTick = false;
   window.addEventListener('scroll', function () {
-    var y = window.scrollY, on = document.body.dataset.scrolled === '1';
-    if (!on && y > 32) document.body.dataset.scrolled = '1';
-    else if (on && y < 16) document.body.dataset.scrolled = '0';
+    if (scrollTick) return;
+    scrollTick = true;
+    requestAnimationFrame(function () {
+      scrollTick = false;
+      var y = window.scrollY, on = document.body.dataset.scrolled === '1';
+      if (!on && y > 32) document.body.dataset.scrolled = '1';
+      else if (on && y < 16) document.body.dataset.scrolled = '0';
+    });
   }, { passive: true });
+
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && token && !sheetOpen && data && route() === 'overview') loadState(true);
+  });
 
   window.addEventListener('popstate', function () {
     if (sheetOpen) { closeSheet(true, true); return; }
