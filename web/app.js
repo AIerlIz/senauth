@@ -178,11 +178,14 @@
   function secretSheet() {
     return openSheet({
       title: '新增 Secret', desc: '给另一台设备用。生成后只显示一次，记得马上复制到模块里。',
-      fields: '<div class="fields">' + userSelect('secretUser') + '</div>',
+      fields: '<div class="fields">' + userSelect('secretUser') +
+              '<input id="secretNote" maxlength="12" autocomplete="off" aria-label="设备名称" placeholder="设备名称（可选，如 主力机）"></div>',
       confirm: '生成 Secret',
       onOk: function (ov) {
         var owner = Number($('#secretUser', ov).value) || 0;
-        return api('secret', owner ? { user_id: owner } : {}).then(function (j) { lastIssued = j.secret; return loadState(); });
+        var body = { note: ($('#secretNote', ov).value || '').trim() };
+        if (owner) body.user_id = owner;
+        return api('secret', body).then(function (j) { lastIssued = j.secret; return loadState(); });
       }
     });
   }
@@ -243,11 +246,13 @@
       var p = String(r.path || '').replace('/api/v1/client', '') || '/';
       var ok = !logBad(r);
       var why = ok ? '' : noteLabel(r.note);
+      var dev = r.device || '未知设备';
       return '<div class="log-row"><span class="dot' + (ok ? ' ok' : ' bad') + '"></span>' +
-        '<span class="mono log-t">' + logTime(r.ts) + '</span>' +
-        '<span class="log-p mono">' + esc(p) + '</span>' +
-        (ok ? '' : '<span class="log-code mono">' + logCode(r) + '</span><span class="log-note">' + esc(why) + '</span>') +
-        '<span class="mono log-ms">' + (r.ms || 0) + 'ms</span></div>';
+        '<div class="log-main"><div class="log-l1"><span class="log-dev">' + esc(dev) + '</span>' +
+        '<span class="log-state ' + (ok ? 'ok' : 'bad') + '">' + (ok ? '成功' : '失败') + '</span></div>' +
+        '<div class="log-l2 mono">' + logTime(r.ts) + ' · ' + esc(p) +
+        (ok ? '' : ' · <span class="log-code">' + logCode(r) + '</span>' + (why ? ' ' + esc(why) : '')) +
+        ' · ' + (r.ms || 0) + 'ms</div></div></div>';
     }).join('') || (logFilter === 'fail' ? '<p class="hint">最近没有失败请求。</p>' : '<p class="hint">还没有请求。</p>');
   }
 

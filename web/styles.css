@@ -324,3 +324,16 @@ body.sheet-open { overflow: hidden; }
 .chip.on { background: var(--color-action); color: var(--color-action-ink); }
 .chip b { font-weight: 600; }
 .log-note { color: var(--color-muted); font-size: var(--text-xs); max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 日志：设备 / 时间 / 结果 */
+.log-row { align-items: flex-start; gap: 10px; padding: 10px 0; }
+.log-row .dot { margin-top: 7px; }
+.log-main { flex: 1; min-width: 0; }
+.log-l1 { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.log-dev { font-size: var(--text-sm); color: var(--color-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.log-state { font-size: var(--text-xs); }
+.log-state.ok { color: var(--color-success); }
+.log-state.bad { color: var(--color-danger); }
+.log-l2 { color: var(--color-muted); font-size: var(--text-xs); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 解绑做成按钮 */
+.uid .act { min-height: 36px; padding: 0 12px; border-radius: 10px; background: var(--color-surface-2); color: var(--color-danger); font-weight: 500; }
+.uid .act:active { filter: brightness(.96); }

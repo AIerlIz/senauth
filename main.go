@@ -80,12 +80,12 @@ CREATE TABLE IF NOT EXISTS bindings (id INTEGER PRIMARY KEY AUTOINCREMENT, user_
 CREATE TABLE IF NOT EXISTS secrets (secret TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
  status INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, last_used_at INTEGER);
 CREATE TABLE IF NOT EXISTS tokens (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
- created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);
+ secret TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS issued_keys (key TEXT PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, ip TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, ip TEXT NOT NULL DEFAULT '', ua TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS request_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, ip TEXT NOT NULL DEFAULT '',
- method TEXT NOT NULL, path TEXT NOT NULL, status INTEGER NOT NULL, code INTEGER, note TEXT NOT NULL DEFAULT '', ms INTEGER NOT NULL DEFAULT 0);
+ method TEXT NOT NULL, path TEXT NOT NULL, status INTEGER NOT NULL, code INTEGER, note TEXT NOT NULL DEFAULT '', device TEXT NOT NULL DEFAULT '', ms INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS idx_tokens_user ON tokens(user_id);
 CREATE INDEX IF NOT EXISTS idx_bindings_user ON bindings(user_id);
 CREATE INDEX IF NOT EXISTS idx_log_ts ON request_log(ts);
@@ -104,9 +104,23 @@ func openStore(path string) (*Store, error) {
 		if _, err := db.Exec(p); err != nil { return nil, err }
 	}
 	if _, err := db.Exec(schema); err != nil { return nil, err }
+	if !hasColumn(db, "request_log", "device") { _, _ = db.Exec("ALTER TABLE request_log ADD COLUMN device TEXT NOT NULL DEFAULT ''") }
+	if !hasColumn(db, "tokens", "secret") { _, _ = db.Exec("ALTER TABLE tokens ADD COLUMN secret TEXT NOT NULL DEFAULT ''") }
 	st := &Store{db: db}
 	if err := st.migrateOnce(); err != nil { return nil, err }
 	return st, nil
+}
+
+func hasColumn(db *sql.DB, table, col string) bool {
+	rows, err := db.Query("PRAGMA table_info(" + table + ")")
+	if err != nil { return true }
+	defer rows.Close()
+	for rows.Next() {
+		var cid int; var name, typ string; var notnull, pk int; var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil { continue }
+		if name == col { return true }
+	}
+	return false
 }
 
 func (s *Store) migrateOnce() error {
@@ -135,6 +149,9 @@ type User struct {
 	Status      int    `json:"status"`
 	Note        string `json:"note"`
 	CreatedAt   int64  `json:"created_at"`
+	SecretNote  string `json:"-"`
+	TokenSecret string `json:"-"`
+	TokenSecretNote string `json:"-"`
 }
 type Binding struct {
 	ID         int64  `json:"id"`
@@ -245,10 +262,10 @@ func (s *Store) unbind(uid string) (bool, error) {
 func (s *Store) userBySecret(sec string) (*User, *Secret, error) {
 	var u User
 	var x Secret
-	err := s.db.QueryRow(`SELECT u.id,u.alipay_uid,u.display_name,u.status,u.note,u.created_at,
+	err := s.db.QueryRow(`SELECT u.id,u.alipay_uid,u.display_name,u.status,u.note,u.created_at,s.note,
 		s.secret,s.user_id,s.status,s.note,s.created_at,s.last_used_at
 		FROM secrets s JOIN users u ON u.id=s.user_id WHERE s.secret=?`, sec).
-		Scan(&u.ID, &u.AlipayUID, &u.DisplayName, &u.Status, &u.Note, &u.CreatedAt,
+		Scan(&u.ID, &u.AlipayUID, &u.DisplayName, &u.Status, &u.Note, &u.CreatedAt, &u.SecretNote,
 			&x.Secret, &x.UserID, &x.Status, &x.Note, &x.CreatedAt, &x.LastUsedAt)
 	if err != nil { return nil, nil, err }
 	return &u, &x, nil
@@ -273,20 +290,21 @@ func (s *Store) touchSecret(sec string) {
 	_, _ = s.db.Exec("UPDATE secrets SET last_used_at=? WHERE secret=?", time.Now().Unix(), sec)
 }
 
-func (s *Store) issueToken(userID int64, ttl int) (string, error) {
+func (s *Store) issueToken(userID int64, ttl int, secret string) (string, error) {
 	b := make([]byte, 32)
 	_, _ = rand.Read(b)
 	tok := "tok_" + base64.RawURLEncoding.EncodeToString(b)
 	now := time.Now().Unix()
-	_, err := s.db.Exec("INSERT INTO tokens(token,user_id,created_at,expires_at) VALUES(?,?,?,?)", tok, userID, now, now+int64(ttl))
+	_, err := s.db.Exec("INSERT INTO tokens(token,user_id,secret,created_at,expires_at) VALUES(?,?,?,?,?)", tok, userID, secret, now, now+int64(ttl))
 	return tok, err
 }
 
 func (s *Store) tokenUser(tok string) (*User, error) {
 	var u User
-	err := s.db.QueryRow(`SELECT u.id,u.alipay_uid,u.display_name,u.status,u.note,u.created_at
-		FROM tokens t JOIN users u ON u.id=t.user_id WHERE t.token=? AND t.revoked=0 AND t.expires_at>?`, tok, time.Now().Unix()).
-		Scan(&u.ID, &u.AlipayUID, &u.DisplayName, &u.Status, &u.Note, &u.CreatedAt)
+	err := s.db.QueryRow(`SELECT u.id,u.alipay_uid,u.display_name,u.status,u.note,u.created_at,t.secret,s.note
+		FROM tokens t JOIN users u ON u.id=t.user_id LEFT JOIN secrets s ON s.secret=t.secret
+		WHERE t.token=? AND t.revoked=0 AND t.expires_at>?`, tok, time.Now().Unix()).
+		Scan(&u.ID, &u.AlipayUID, &u.DisplayName, &u.Status, &u.Note, &u.CreatedAt, &u.TokenSecret, &u.TokenSecretNote)
 	if err != nil { return nil, err }
 	return &u, nil
 }
@@ -310,9 +328,10 @@ func (s *Store) setUserStatus(id int64, status int) error {
 
 /* ---------------------------------------------------------------- logs */
 
-func (s *Store) logRow(ip, method, path string, status int, code *int, note string, ms int64) {
-	_, _ = s.db.Exec("INSERT INTO request_log(ts,ip,method,path,status,code,note,ms) VALUES(?,?,?,?,?,?,?,?)",
-		time.Now().Unix(), ip, method, path, status, code, note, ms)
+func (s *Store) logRow(ip, method, path string, status int, code *int, note string, ms int64, device string) {
+	if len(device) > 64 { device = device[:64] }
+	_, _ = s.db.Exec("INSERT INTO request_log(ts,ip,method,path,status,code,note,device,ms) VALUES(?,?,?,?,?,?,?,?,?)",
+		time.Now().Unix(), ip, method, path, status, code, note, device, ms)
 }
 
 func (s *Store) recentLog(limit, offset int, authOnly bool) ([]LogRow, error) {
@@ -360,16 +379,17 @@ func (s *Store) stats() Stats {
 	_ = s.db.QueryRow("SELECT COUNT(*) FROM users").Scan(&st.Users)
 	_ = s.db.QueryRow("SELECT COUNT(DISTINCT user_id) FROM bindings WHERE status=0").Scan(&st.Bound)
 	_ = s.db.QueryRow("SELECT COUNT(*) FROM secrets WHERE status=0").Scan(&st.Secrets)
-	rows, err := s.db.Query("SELECT status,ms FROM request_log WHERE ts>? AND path LIKE '/api/v1/client/%'", time.Now().Unix()-86400)
+	rows, err := s.db.Query("SELECT status,code,ms FROM request_log WHERE ts>? AND path LIKE '/api/v1/client/%'", time.Now().Unix()-86400)
 	if err != nil { return st }
 	defer rows.Close()
 	var lat []int
 	for rows.Next() {
 		var status int
+		var code sql.NullInt64
 		var ms int
-		if err := rows.Scan(&status, &ms); err != nil { continue }
+		if err := rows.Scan(&status, &code, &ms); err != nil { continue }
 		st.Requests++
-		if status >= 400 { st.Failed++ }
+		if status >= 400 || (code.Valid && code.Int64 >= 400) { st.Failed++ }
 		if ms > 0 { lat = append(lat, ms) }
 	}
 	sort.Ints(lat)
@@ -576,7 +596,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := stripPrefix(strings.TrimRight(rawPath, "/"))
 	if path == "" { path = "/" }
 	note := ""
-	res := s.route(w, r, path, body, ip, &note)
+	device := ""
+	res := s.route(w, r, path, body, ip, &note, &device)
 	if res.raw != nil {
 		if res.ctype == "" { res.ctype = "application/octet-stream" }
 		w.Header().Set("Content-Type", res.ctype)
@@ -595,11 +616,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		status := res.status
 		if path == "/admin/assets" || strings.HasPrefix(path, "/admin/assets/") { status = 200 }
-		s.store.logRow(ip, r.Method, rawPath, status, code, note, ms)
+		s.store.logRow(ip, r.Method, rawPath, status, code, note, ms, device)
 	}
 }
 
-func (s *Server) route(w http.ResponseWriter, r *http.Request, path string, body []byte, ip string, note *string) resp {
+func (s *Server) route(w http.ResponseWriter, r *http.Request, path string, body []byte, ip string, note *string, device *string) resp {
 	if path == "/" || path == "/admin" || path == "/admin/account" || path == "/admin/logs" || path == "/admin/settings" {
 		if r.Method == "GET" {
 			return s.adminHTML()
@@ -612,7 +633,7 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, path string, body
 		return resp{status: 200, json: map[string]any{"ok": true, "service": "sen-auth", "time": time.Now().Unix()}}
 	}
 	if strings.HasPrefix(path, "/admin/api/") || strings.HasPrefix(path, "/admin/") {
-		return s.admin(r, path, body, ip, note)
+		return s.admin(r, path, body, ip, note, device)
 	}
 	if path == "/auth/key" {
 		if s.cfg.ForcePlainAuth {
@@ -624,8 +645,8 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, path string, body
 		*note = "issued key"
 		return resp{status: 200, json: map[string]any{"code": 200, "msg": "ok", "data": data}}
 	}
-	if path == "/auth/login" && r.Method == "POST" { return s.login(body, note) }
-	if path == "/auth/me" && r.Method == "GET" { return s.me(r, note) }
+	if path == "/auth/login" && r.Method == "POST" { return s.login(body, note, device) }
+	if path == "/auth/me" && r.Method == "GET" { return s.me(r, note, device) }
 	return resp{status: 404, json: map[string]any{"code": 404, "msg": "not_found", "data": map[string]any{}}}
 }
 
@@ -657,7 +678,8 @@ func (s *Server) static(name string) resp {
 	return resp{status: 200, raw: b, ctype: ctype}
 }
 
-func (s *Server) admin(r *http.Request, path string, body []byte, ip string, note *string) resp {
+func (s *Server) admin(r *http.Request, path string, body []byte, ip string, note *string, device *string) resp {
+	*device = "后台"
 	act := strings.TrimPrefix(path, "/admin/")
 	act = strings.TrimPrefix(act, "api/")
 	act = strings.Trim(act, "/")
@@ -761,7 +783,8 @@ func (s *Server) admin(r *http.Request, path string, body []byte, ip string, not
 				uid = id
 			}
 		}
-		sec, err := s.store.issueSecret(uid, "")
+		note, _ := payload["note"].(string)
+		sec, err := s.store.issueSecret(uid, note)
 		if err != nil { return resp{500, map[string]any{"code": 500, "msg": err.Error()}, nil, ""} }
 		return resp{200, map[string]any{"code": 200, "secret": sec, "user_id": uid}, nil, ""}
 	case "revoke":
@@ -836,6 +859,13 @@ func (s *Server) admin(r *http.Request, path string, body []byte, ip string, not
 	return resp{404, map[string]any{"code": 404, "msg": "not_found"}, nil, ""}
 }
 
+func deviceLabel(note, secret string) string {
+	if note != "" { return note }
+	if secret == "" { return "" }
+	if len(secret) > 16 { return "设备 " + secret[:10] + "…" + secret[len(secret)-4:] }
+	return "设备 " + secret
+}
+
 func ok() resp { return resp{200, map[string]any{"code": 200}, nil, ""} }
 
 func (s *Server) state(ip string) resp {
@@ -875,7 +905,7 @@ func (s *Server) issueKey(ip string) (string, error) {
 
 func (s *Server) dbExec(q string, args ...any) (any, error) { return s.store.db.Exec(q, args...) }
 
-func (s *Server) login(body []byte, note *string) resp {
+func (s *Server) login(body []byte, note *string, device *string) resp {
 	payload, _, err := s.decodeBody(body)
 	if err != nil {
 		*note = "undecryptable envelope"
@@ -907,7 +937,8 @@ func (s *Server) login(body []byte, note *string) resp {
 		return resp{200, map[string]any{"code": 403, "msg": "封禁 user_banned", "data": map[string]any{"ok": false, "reason": "user_banned", "userInfo": info}}, nil, ""}
 	}
 	s.store.touchSecret(sec)
-	tok, _ := s.store.issueToken(user.ID, s.cfg.TokenTTLDays*86400)
+	*device = deviceLabel(user.SecretNote, sec)
+	tok, _ := s.store.issueToken(user.ID, s.cfg.TokenTTLDays*86400, sec)
 	info := s.userInfo(*user)
 	*note = "login ok"
 	return resp{200, map[string]any{"code": 200, "msg": "ok", "data": map[string]any{
@@ -924,13 +955,14 @@ func pickSecret(payload map[string]any) string {
 	return ""
 }
 
-func (s *Server) me(r *http.Request, note *string) resp {
+func (s *Server) me(r *http.Request, note *string, device *string) resp {
 	tok := ""
 	if m := regexp.MustCompile(`(?i)bearer\s+(.+)`).FindStringSubmatch(r.Header.Get("Authorization")); m != nil { tok = strings.TrimSpace(m[1]) }
 	if tok == "" { tok = r.URL.Query().Get("token") }
 	if tok == "" { *note = "no token"; return resp{200, map[string]any{"code": 401, "msg": "token_invalid", "data": map[string]any{}}, nil, ""} }
 	user, err := s.store.tokenUser(tok)
 	if err != nil { *note = "token invalid"; return resp{200, map[string]any{"code": 401, "msg": "token_invalid", "data": map[string]any{}}, nil, ""} }
+	*device = deviceLabel(user.TokenSecretNote, user.TokenSecret)
 	info := s.userInfo(*user)
 	if user.Status != 0 {
 		*note = "user_banned"
