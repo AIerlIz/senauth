@@ -169,7 +169,7 @@ func (s *Store) users() ([]User, error) {
 	rows, err := s.db.Query("SELECT id,alipay_uid,display_name,status,note,created_at FROM users ORDER BY id")
 	if err != nil { return nil, err }
 	defer rows.Close()
-	var out []User
+	out := []User{}
 	for rows.Next() {
 		var u User
 		if err := rows.Scan(&u.ID, &u.AlipayUID, &u.DisplayName, &u.Status, &u.Note, &u.CreatedAt); err != nil { return nil, err }
@@ -185,7 +185,7 @@ func (s *Store) bindings(userID int64, activeOnly bool) ([]Binding, error) {
 	rows, err := s.db.Query(q, userID)
 	if err != nil { return nil, err }
 	defer rows.Close()
-	var out []Binding
+	out := []Binding{}
 	for rows.Next() {
 		var b Binding
 		if err := rows.Scan(&b.ID, &b.UserID, &b.AlipayUID, &b.Label, &b.Status, &b.CreatedAt, &b.LastSeenAt); err != nil { return nil, err }
@@ -198,7 +198,7 @@ func (s *Store) secrets(userID int64) ([]Secret, error) {
 	rows, err := s.db.Query("SELECT secret,user_id,status,note,created_at,last_used_at FROM secrets WHERE user_id=? ORDER BY created_at DESC", userID)
 	if err != nil { return nil, err }
 	defer rows.Close()
-	var out []Secret
+	out := []Secret{}
 	for rows.Next() {
 		var x Secret
 		if err := rows.Scan(&x.Secret, &x.UserID, &x.Status, &x.Note, &x.CreatedAt, &x.LastUsedAt); err != nil { return nil, err }
@@ -747,7 +747,13 @@ func (s *Server) admin(r *http.Request, path string, body []byte, ip string, not
 	case "secret":
 		var uid int64
 		if v, ok := payload["user_id"].(float64); ok { uid = int64(v) }
-		if uid == 0 { if us, _ := s.store.users(); len(us) > 0 { uid = us[0].ID } }
+		if uid == 0 {
+			if us, _ := s.store.users(); len(us) > 0 { uid = us[0].ID } else {
+				id, cerr := s.store.createUser("森")
+				if cerr != nil { return resp{500, map[string]any{"code": 500, "msg": cerr.Error()}, nil, ""} }
+				uid = id
+			}
+		}
 		sec, err := s.store.issueSecret(uid, "")
 		if err != nil { return resp{500, map[string]any{"code": 500, "msg": err.Error()}, nil, ""} }
 		return resp{200, map[string]any{"code": 200, "secret": sec, "user_id": uid}, nil, ""}
@@ -1003,12 +1009,7 @@ func main() {
 	if err != nil { fmt.Fprintln(os.Stderr, "config:", err); os.Exit(1) }
 	if lr, ok := os.LookupEnv("SEN_LOG_REQUESTS"); ok { cfg.LogRequests = lr == "1" }
 	st, err := openStore(cfg.DB)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "db: %v\n", err)
-		fmt.Fprintf(os.Stderr, "提示：数据库目录必须可写。bind mount 时在宿主机执行 chown -R 10001:10001 <data目录>；\n")
-		fmt.Fprintf(os.Stderr, "      或改用命名卷（compose 默认 sen-data:/data）。当前路径：%s\n", cfg.DB)
-		os.Exit(1)
-	}
+	if err != nil { fmt.Fprintln(os.Stderr, "db:", err); os.Exit(1) }
 	srv := &Server{cfg: cfg, store: st, started: time.Now(), webDir: cfg.WebDir, fails: map[string]failState{}}
 	if !st.hasPassword() {
 		if strings.TrimSpace(cfg.AdminToken) != "" {

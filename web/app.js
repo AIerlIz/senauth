@@ -194,51 +194,68 @@
     lastAuthTs = last ? last.ts : 0;
     var users = data.users || [];
     var anyBinding = users.some(function (u) { return (u.bindings || []).length; });
+    var totalSecrets = users.reduce(function (n, u) {
+      return n + (u.secrets || []).filter(function (x) { return x.status === 0; }).length;
+    }, 0);
+
+    var fresh = '<div class="fresh" style="margin-bottom:8px">' + freshText() + '</div>';
+
+    // 第一步：还没有账号/Secret
+    if (!users.length) {
+      return banner() + fresh + '<div class="grid"><section class="tile tile--wide">' +
+        '<div class="tile-head"><h2>当前账号</h2><span class="status" data-off>未初始化</span></div>' +
+        '<h2 style="margin-top:6px">先生成 Secret</h2>' +
+        '<p class="who-sub">Secret 是模块登录用的钥匙，生成后复制到手机；再回来添加这台设备的支付宝 UID。</p>' +
+        '<button class="cta" style="margin-top:20px" data-act="secret">生成 Secret</button>' +
+        '</section></div>' +
+        '<div class="actionbar"><button class="cta" data-act="secret">＋Secret</button></div>';
+    }
 
     var tiles = users.map(function (u, idx) {
       var binds = u.bindings || [];
       var secrets = (u.secrets || []).filter(function (x) { return x.status === 0; });
+      var pill = binds.length ? '已授权' : (secrets.length ? '待绑定' : '未绑定');
+      var off = binds.length ? '' : ' data-off';
       var head = '<div class="tile-head"><button class="name-btn" data-act="rename" data-name="' + esc(u.display_name || '') + '" data-uid="' + u.id + '" aria-label="修改账号名称">' +
         '<span class="who-name" style="font-size:22px">' + esc(u.display_name || ('账号 ' + u.id)) + '</span>' + icon('edit') + '</button>' +
-        '<span class="status"' + (binds.length ? '' : ' data-off') + '>' + (binds.length ? '已授权' : '未绑定') + '</span></div>';
-      var sub = idx === 0 ? '<p class="who-sub">最近校验 ' + (last ? fmtClock(last.ts) : '等待客户端') +
-        ' · <span id="countdown">复核 —</span></p>' : '<p class="who-sub">' + (binds.length ? '可独立登录' : '还没有绑定 UID') + '</p>';
+        '<span class="status"' + off + '>' + pill + '</span></div>';
+      var sub = '<p class="who-sub">' + (binds.length
+        ? '最近校验 ' + (last ? fmtClock(last.ts) : '等待客户端') + ' · <span id="countdown">复核 —</span>'
+        : 'Secret 已就绪，接下来添加这台设备的支付宝 UID') + '</p>';
       var uidRows = binds.map(function (b) {
         var show = !!revealedUids[b.alipay_uid];
         return '<div class="uid"><button class="uid-val mono" data-act="reveal-uid" data-uid="' + esc(b.alipay_uid) + '" aria-pressed="' + show + '" title="点击' + (show ? '隐藏' : '显示') + '完整 UID">' +
           esc(show ? b.alipay_uid : maskUid(b.alipay_uid)) + '</button>' +
           '<span class="tag">' + esc(b.label && b.label !== b.alipay_uid ? b.label : '支付宝') + '</span>' +
           '<button class="act" data-act="unbind" data-uid="' + esc(b.alipay_uid) + '">解绑</button></div>';
-      }).join('') || '<p class="hint">还没有 UID，点下方「＋UID」添加。</p>';
+      }).join('') || '<p class="hint">还没有绑定 UID。</p>';
       var secRows = secrets.map(function (x) {
         return '<div class="secret-row"><div class="m"><span class="secret-val">' + esc(mask(x.secret)) + '</span>' +
           '<span class="meta">' + (x.last_used_at ? '最近使用 ' + ago(x.last_used_at) : '创建 ' + fmtIso(x.created_at)) + '</span></div>' +
           '<button class="icon-btn" data-act="copy" data-value="' + esc(x.secret) + '" aria-label="复制 Secret">' + icon('copy') + '</button></div>';
-      }).join('') || '<p class="hint">还没有 Secret，点下方「＋Secret」生成。</p>';
+      }).join('') || '<p class="hint">还没有 Secret。</p>';
+      var addUid = binds.length ? '' : '<button class="cta" style="margin-top:16px" data-act="bind">添加支付宝 UID</button>';
       return '<section class="tile tile--wide">' + head + sub + '<div style="margin-top:12px">' + uidRows + '</div>' +
         '<div class="secret-block"><span class="muted">Secret</span>' +
-        '<span class="tag mono">' + secrets.length + ' / 3</span></div>' + secRows + '</section>';
+        '<span class="tag mono">' + secrets.length + ' / 3</span></div>' + secRows + addUid + '</section>';
     }).join('');
 
-    var stats = '<div class="stats-row">' +
+    var stats = anyBinding ? '<div class="stats-row">' +
       '<section class="tile tile--stat"><b>' + svc.requests + '</b><span>今日校验</span></section>' +
       '<section class="tile tile--stat"><b>' + svc.failed + '</b><span>失败</span></section>' +
       '<section class="tile tile--stat"><b>' + (svc.p50 || 0) + '<small>ms</small></b><span>中位延迟</span></section>' +
-      '</div>';
+      '</div>' : '';
 
     var reveal = lastIssued ? '<div class="reveal" style="margin-top:12px"><div class="reveal-head"><b>新 Secret（只显示一次）</b>' +
       '<button class="icon-btn" data-act="dismiss-secret" aria-label="关闭">' + icon('x') + '</button></div>' +
       '<code>' + esc(lastIssued) + '</code><button class="btn btn--primary" data-act="copy" data-value="' + esc(lastIssued) + '">复制</button></div>' : '';
 
-    if (!anyBinding) {
-      return banner() + '<div class="grid"><section class="tile tile--wide"><div class="tile-head"><h2>当前账号</h2><span class="status" data-off>未绑定</span></div><h2>还没有绑定</h2>' +
-        '<p class="who-sub">添加第一个支付宝 UID，服务端会自动发一个 Secret。</p>' +
-        '<button class="cta" style="margin-top:20px" data-act="bind">添加支付宝 UID</button></section></div>';
-    }
-    return banner() + '<div class="fresh" style="margin-bottom:8px">' + freshText() + '</div>' +
-      '<div class="grid">' + tiles + stats + '</div>' + reveal +
-      '<div class="actionbar"><button class="ghost" data-act="secret">＋Secret</button>' +
-      '<button class="cta" data-act="bind">＋UID</button></div>';
+    var dock = totalSecrets === 0
+      ? '<div class="actionbar"><button class="cta" data-act="secret">生成 Secret</button></div>'
+      : '<div class="actionbar"><button class="ghost" data-act="secret">＋Secret</button>' +
+        '<button class="cta" data-act="bind">＋UID</button></div>';
+
+    return banner() + fresh + '<div class="grid">' + tiles + stats + '</div>' + reveal + dock;
   }
 
   /* ---------------------------------------------------------- 设置 */
