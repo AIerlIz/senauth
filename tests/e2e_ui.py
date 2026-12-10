@@ -127,6 +127,12 @@ def main():
         cdp.js("document.querySelector('[data-sheet=ok]').click()")
         check("备注保存后立刻显示", cdp.wait("document.body.innerText.includes('改过的备注') && !document.querySelector('.sheet-overlay')", 8))
 
+        print("\n[UI 2c] 返回键关闭弹层")
+        cdp.js("document.querySelector('[data-act=bind]').click()")
+        check("弹层打开", cdp.wait("!!document.querySelector('.sheet-overlay')", 5))
+        cdp.js("history.back()")
+        check("返回键只关弹层、不离开页面", cdp.wait("!document.querySelector('.sheet-overlay') && location.pathname === '/admin'", 6))
+
         print("\n[UI 3] 新增 Secret")
         cdp.js("document.querySelector('[data-act=secret]').click()")
         check("Secret 弹层打开", cdp.wait("!!document.querySelector('.sheet-overlay')"))

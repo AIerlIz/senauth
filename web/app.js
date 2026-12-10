@@ -89,12 +89,13 @@
 
   /* ---------------------------------------------------------- 弹层 */
   function ensureRoot() { var r = $('#sheet-root'); if (!r) { r = document.createElement('div'); r.id = 'sheet-root'; document.body.appendChild(r); } return r; }
-  function closeSheet(immediate) {
+  function closeSheet(immediate, fromHistory) {
     var root = $('#sheet-root'); if (!root || !root.firstChild) return;
     var ov = root.firstChild; ov.dataset.open = '0'; sheetOpen = false;
     var rm = function () { root.innerHTML = ''; };
     if (immediate) rm(); else setTimeout(rm, 260);
     if (lastFocus) { try { lastFocus.focus(); } catch (e) {} lastFocus = null; }
+    if (!fromHistory && history.state && history.state.sheet) history.back();
   }
   function openSheet(opts) {
     lastFocus = document.activeElement;
@@ -107,6 +108,7 @@
       '<button class="btn ' + (opts.danger ? 'btn--danger' : 'btn--primary') + '" data-sheet="ok">' + esc(opts.confirm || '确定') + '</button>' +
       '</div></div></div>';
     var ov = root.firstChild; sheetOpen = true;
+    if (!(history.state && history.state.sheet)) history.pushState({ sheet: true }, '');
     requestAnimationFrame(function () { ov.dataset.open = '1'; });
     var fi = $('input', ov); (fi || $('[data-sheet="ok"]', ov)).focus();
     return new Promise(function (resolve) {
@@ -228,7 +230,7 @@
         var show = !!revealedUids[b.alipay_uid];
         return '<div class="uid"><button class="uid-val mono" data-act="reveal-uid" data-uid="' + esc(b.alipay_uid) + '" aria-pressed="' + show + '" title="点击' + (show ? '隐藏' : '显示') + '完整 UID">' +
           esc(show ? b.alipay_uid : maskUid(b.alipay_uid)) + '</button>' +
-          '<button class="tag tag-btn" data-act="label" data-uid="' + esc(b.alipay_uid) + '" data-label="' + esc(b.label && b.label !== b.alipay_uid ? b.label : '') + '" aria-label="修改设备备注">' +
+          '<button class="tag tag-btn" data-act="label" data-uid="' + esc(b.alipay_uid) + '" data-label="' + esc(b.label && b.label !== b.alipay_uid ? b.label : '') + '" aria-label="修改备注：' + esc(b.label && b.label !== b.alipay_uid ? b.label : '支付宝') + '">' +
           esc(b.label && b.label !== b.alipay_uid ? b.label : '支付宝') + '</button>' +
           '<button class="act" data-act="unbind" data-uid="' + esc(b.alipay_uid) + '">解绑</button></div>';
       }).join('') || '<p class="hint">还没有绑定 UID。</p>';
@@ -452,7 +454,10 @@
       api('setup', { password: p1 }).then(function (j) { if (!j.token) throw new Error('初始化失败'); initialized = true; enterApp(j.token); toast('后台已初始化', 'ok'); }).catch(function (e2) { err.textContent = e2.message; });
     }
   });
-  window.addEventListener('popstate', function () { closeSheet(true); render(); });
+  window.addEventListener('popstate', function () {
+    if (sheetOpen) { closeSheet(true, true); return; }
+    render();
+  });
 
   /* ---------------------------------------------------------- 启动 */
   function authInfo() {

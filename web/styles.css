@@ -131,6 +131,7 @@ h3 { font-size: var(--text-xs); letter-spacing: .12em; text-transform: uppercase
 }
 @media (prefers-color-scheme: dark) {
   .actionbar { background: rgba(23,23,27,.85); border-color: rgba(255,255,255,.08); box-shadow: 0 12px 32px rgba(0,0,0,.5); }
+  .sheet-overlay { background: rgba(0,0,0,.55); }
 }
 .cta { width: 100%; min-height: 46px; border-radius: 16px; background: var(--color-primary); color: var(--color-primary-ink); font-size: var(--text-md); font-weight: 600; }
 .cta:active { filter: brightness(.95); }
@@ -249,3 +250,10 @@ body[data-gate="1"] #view { padding: 0; }
 .log-ms { color: var(--color-muted); font-size: var(--text-xs); }
 .tag-btn { min-height: 32px; padding: 4px 10px; border: 0; cursor: pointer; }
 .tag-btn:hover { color: var(--color-primary); }
+/* UX：热区/点按/键盘避让 */
+.tag-btn { position: relative; }
+.tag-btn::after { content: ""; position: absolute; inset: -10px -8px; }
+body { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.sheet { max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain; }
+.sheet-overlay { background: rgba(15, 23, 42, .45); }
+body { overscroll-behavior-y: contain; }
