@@ -299,3 +299,4 @@ button.row:hover { background: var(--color-surface-2); }
 button.row:active { background: var(--color-surface-2); }
 .group .status { padding: 4px 8px; }
 .group + .row { border-top: 0; }
+.tile-head + .row { border-top: 0; }

@@ -302,20 +302,24 @@
   function viewSettings() {
     if (!settings) return '<div class="empty"><span class="spinner"></span>加载设置…</div>';
     var svc = data.service, st = settings;
+    var pub = svc.public_url || location.origin;
+    var shown = String(pub).replace(/^https?:\/\//, '');
     return banner() +
-      '<div class="grid"><section class="tile tile--wide">' +
-      '<div class="group"><h3>口令</h3></div>' +
+      '<div class="grid">' +
+      '<section class="tile tile--wide"><div class="tile-head"><h2>口令</h2></div>' +
         '<button class="row" data-act="password"><span class="m">修改后台口令<span class="s">至少 ' + minLen + ' 位 · 修改后其他设备需重新登录</span></span>' + icon('chev', 'chev') + '</button>' +
         '<button class="row" data-act="logout"><span class="m">退出登录<span class="s">撤销当前浏览器会话</span></span>' + icon('chev', 'chev') + '</button>' +
-      '<div class="group"><h3>运行</h3><span class="status">运行中</span></div>' +
+      '</section>' +
+      '<section class="tile tile--wide"><div class="tile-head"><h2>运行</h2><span class="status">运行中</span></div>' +
         '<div class="row"><span class="m">记录请求日志<span class="s">保留 30 天 · 用于复核与排查</span></span>' +
           '<button class="switch" role="switch" aria-checked="' + (!!st.log_requests) + '" aria-label="记录请求日志"></button></div>' +
         '<button class="row" data-act="export"><span class="m">导出请求日志<span class="s">CSV · 最近 5000 条</span></span>' + icon('download', 'chev') + '</button>' +
         '<button class="row" data-act="cleanup"><span class="m">清理旧日志<span class="s">删除 30 天前的记录</span></span>' + icon('chev', 'chev') + '</button>' +
         '<button class="row danger" data-act="restart"><span class="m">重启授权服务<span class="s">客户端会自动重连</span></span></button>' +
-      '<div class="group"><h3>关于</h3></div>' +
+      '</section>' +
+      '<section class="tile tile--wide"><div class="tile-head"><h2>关于</h2></div>' +
         '<div class="row"><span class="m">版本</span><span class="v mono">v' + esc(svc.version) + '</span></div>' +
-        '<button class="row" data-act="copy" data-value="' + esc(svc.public_url || '') + '"><span class="m">对外地址</span><span class="v mono">' + esc((svc.public_url || '').replace(/^https?:\/\//, '')) + '</span>' + icon('copy', 'chev') + '</button>' +
+        '<button class="row" data-act="copy" data-value="' + esc(pub) + '"><span class="m">对外地址<span class="s">未配置时取当前访问地址</span></span><span class="v mono">' + esc(shown) + '</span>' + icon('copy', 'chev') + '</button>' +
         '<div class="row"><span class="m">运行时长</span><span class="v">' + uptime(svc.uptime_s) + '</span></div>' +
       '</section></div>';
   }
