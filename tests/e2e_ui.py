@@ -109,13 +109,6 @@ def main():
         check("没有底栏 Tab，只有右上设置入口",
               cdp.js("!document.querySelector('.tabbar') && !!document.querySelector('.nav-btn')"))
 
-        print("\n[UI 1b] 日志筛选与失败原因")
-        cdp.js("document.querySelector('[data-act=log-filter][data-filter=fail]').click()")
-        check("切到失败后能看到状态码与原因",
-              cdp.wait("document.querySelector('.log-code') && document.body.innerText.includes('Secret 无效')", 6))
-        cdp.js("document.querySelector('[data-act=log-filter][data-filter=all]').click()")
-        check("切回全部", cdp.js("document.querySelector('[data-filter=all]').getAttribute('aria-pressed') === 'true'"))
-
         print("\n[UI 2] 添加 UID 弹层")
         cdp.js("document.querySelector('[data-act=bind]').click()")
         check("弹层打开", cdp.wait("!!document.querySelector('.sheet-overlay[data-open=\"1\"]')"))

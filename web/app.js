@@ -15,7 +15,7 @@
   }
 
   var data = null, settings = null, lastIssued = '', lastAuthTs = 0;
-  var revealedUids = {}, logExpanded = false, logFilter = 'all';
+  var revealedUids = {};
   var fetchedAt = 0, lastError = '', inflight = 0;
   var ticker = null, autoTimer = null, settingsLoading = false;
   var sheetOpen = false, lastFocus = null, initialized = null, minLen = 6, lastRoute = '';
@@ -221,44 +221,6 @@
   function lastAuth() { var rows = ((data && data.log) || []).filter(function (x) { return x.path.indexOf('/auth/') >= 0; }); return rows[0] || null; }
 
   /* ---------------------------------------------------------- 概览 */
-  function logTime(ts) {
-    var d = new Date(ts * 1000), now = new Date();
-    var same = d.toDateString() === now.toDateString();
-    return same ? fmtClock(ts) : pad(d.getMonth() + 1) + '-' + pad(d.getDate());
-  }
-  function noteLabel(note) {
-    var n = String(note || '');
-    if (!n) return '';
-    var map = {
-      'login ok': '登录成功', 'me ok': '校验通过', 'issued key': '下发密钥',
-      'key disabled (force plain)': '明文模式',
-      'secret_invalid': 'Secret 无效', 'secret_revoked': 'Secret 已吊销',
-      'user_banned': '账号封禁', 'token invalid': 'Token 失效', 'no token': '缺少 Token',
-      'undecryptable envelope': '信封无法解密', 'bad_request': '请求格式错误'
-    };
-    if (map[n]) return map[n];
-    if (n.indexOf('uid not bound') === 0) return 'UID 未绑定';
-    return n;
-  }
-  function logBad(r) { return r.status >= 400 || (r.code || 0) >= 400; }
-  function logCode(r) { return r.status >= 400 ? r.status : (r.code || r.status); }
-  function logRowsHTML(logs) {
-    var list = logs.filter(function (r) { return logFilter === 'fail' ? logBad(r) : true; });
-    var rows = list.slice(0, logExpanded ? 30 : 6);
-    return rows.map(function (r) {
-      var p = String(r.path || '').replace('/api/v1/client', '') || '/';
-      var ok = !logBad(r);
-      var why = ok ? '' : noteLabel(r.note);
-      var dev = r.device || (ok ? '未知设备' : '未识别设备');
-      return '<div class="log-row"><span class="dot' + (ok ? ' ok' : ' bad') + '"></span>' +
-        '<div class="log-main"><div class="log-l1"><span class="log-dev">' + esc(dev) + '</span>' +
-        '<span class="log-state ' + (ok ? 'ok' : 'bad') + '">' + (ok ? '成功' : '失败') + '</span></div>' +
-        '<div class="log-l2 mono">' + logTime(r.ts) + ' · ' + esc(p) +
-        (ok ? '' : ' · <span class="log-code">' + logCode(r) + '</span>' + (why ? ' ' + esc(why) : '')) +
-        ' · ' + (r.ms || 0) + 'ms</div></div></div>';
-    }).join('') || (logFilter === 'fail' ? '<p class="hint">最近没有失败请求。</p>' : '<p class="hint">还没有请求。</p>');
-  }
-
   function viewOverview() {
     var svc = data.service;
     var last = lastAuth();
@@ -316,29 +278,13 @@
       '<section class="tile tile--stat"><b id="statP50">' + (svc.p50 || 0) + '<small>ms</small></b><span>中位延迟</span></section>' +
       '</div>' : '';
 
-    var logs = data.log || [];
-    var failN = logs.filter(logBad).length;
-    var stale = (function () {
-      if (!logs.length) return '';
-      var gap = Math.floor(Date.now() / 1000) - logs[0].ts;
-      return gap > 600 ? '<p class="log-stale">客户端 ' + Math.floor(gap / 60) + ' 分钟没有请求 · 检查模块地址与 Secret</p>' : '';
-    })();
-    var logTile = '<section class="log-section"><div class="log-head"><h3>最近请求</h3>' +
-      '<div class="chips">' +
-      '<button class="chip' + (logFilter === 'all' ? ' on' : '') + '" data-act="log-filter" data-filter="all" aria-pressed="' + (logFilter === 'all') + '">全部 <b id="logCountAll">' + logs.length + '</b></button>' +
-      '<button class="chip' + (logFilter === 'fail' ? ' on' : '') + '" data-act="log-filter" data-filter="fail" aria-pressed="' + (logFilter === 'fail') + '" title="最近 30 条中的失败" aria-label="最近 30 条中的失败">失败 <b id="logCountFail">' + failN + '</b></button>' +
-      '</div></div>' +
-      stale + '<div id="logList">' + logRowsHTML(logs) + '</div>' +
-      (logs.length > 6 ? '<button class="link" data-act="toggle-log">' + (logExpanded ? '收起' : '显示全部') + '</button>' : '') +
-      '</section>';
-
     var reveal = lastIssued ? '<div class="reveal" style="margin-top:12px"><div class="reveal-head"><b>新 Secret（只显示一次）</b>' +
       '<button class="icon-btn" data-act="dismiss-secret" aria-label="关闭">' + icon('x') + '</button></div>' +
       '<code>' + esc(lastIssued) + '</code><button class="btn btn--action" data-act="copy" data-value="' + esc(lastIssued) + '">复制</button></div>' : '';
 
     var dock = '<div class="actionbar single"><button class="cta" data-act="secret">＋ 新增 Secret</button></div>';
 
-    return banner() + '<div class="grid">' + cards + stats + logTile + '</div>' + reveal + dock;
+    return banner() + '<div class="grid">' + cards + stats + '</div>' + reveal + dock;
   }
 
   function patchOverview() {
@@ -348,10 +294,6 @@
     set('statReq', svc.requests);
     set('statFail', svc.failed);
     set('statP50', (svc.p50 || 0) + '<small>ms</small>');
-    var logs = data.log || [];
-    var list = $('#logList'); if (list) list.innerHTML = logRowsHTML(logs);
-    var ca = $('#logCountAll'); if (ca) ca.textContent = logs.length;
-    var cf = $('#logCountFail'); if (cf) cf.textContent = logs.filter(logBad).length;
   }
 
   /* ---------------------------------------------------------- 设置 */
@@ -478,16 +420,6 @@
       return;
     }
     if (act === 'reveal-uid') { revealedUids[el.dataset.uid] = !revealedUids[el.dataset.uid]; render(); return; }
-    if (act === 'toggle-log') { logExpanded = !logExpanded; render(); return; }
-    if (act === 'log-filter') {
-      logFilter = el.dataset.filter || 'all';
-      var list = $('#logList'); if (list) list.innerHTML = logRowsHTML(data.log || []);
-      $$('[data-act=log-filter]').forEach(function (b) {
-        var on = b.dataset.filter === logFilter;
-        b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
-      });
-      return;
-    }
     if (act === 'dismiss-secret') { lastIssued = ''; render(); return; }
     if (act === 'bind') { bindSheet(el.dataset.secret || '', el.dataset.name || '').then(function (ok) { if (ok) render(); }); return; }
     if (act === 'secret') { secretSheet().then(function (ok) { if (ok) render(); }); return; }
