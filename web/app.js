@@ -18,7 +18,7 @@
   var revealedUids = {}, logExpanded = false, logFilter = 'all';
   var fetchedAt = 0, lastError = '', inflight = 0;
   var ticker = null, autoTimer = null, settingsLoading = false;
-  var sheetOpen = false, lastFocus = null, initialized = null, minLen = 6;
+  var sheetOpen = false, lastFocus = null, initialized = null, minLen = 6, lastRoute = '';
 
   var ICONS = {
     gear: 'ic-tabler-settings-outline', copy: 'ic-tabler-copy-outline', check: 'ic-tabler-check-outline',
@@ -318,12 +318,17 @@
 
     var logs = data.log || [];
     var failN = logs.filter(logBad).length;
+    var stale = (function () {
+      if (!logs.length) return '';
+      var gap = Math.floor(Date.now() / 1000) - logs[0].ts;
+      return gap > 600 ? '<p class="log-stale">客户端 ' + Math.floor(gap / 60) + ' 分钟没有请求 · 检查模块地址与 Secret</p>' : '';
+    })();
     var logTile = '<section class="log-section"><div class="log-head"><h3>最近请求</h3>' +
       '<div class="chips">' +
       '<button class="chip' + (logFilter === 'all' ? ' on' : '') + '" data-act="log-filter" data-filter="all" aria-pressed="' + (logFilter === 'all') + '">全部 <b id="logCountAll">' + logs.length + '</b></button>' +
       '<button class="chip' + (logFilter === 'fail' ? ' on' : '') + '" data-act="log-filter" data-filter="fail" aria-pressed="' + (logFilter === 'fail') + '" title="最近 30 条中的失败" aria-label="最近 30 条中的失败">失败 <b id="logCountFail">' + failN + '</b></button>' +
       '</div></div>' +
-      '<div id="logList">' + logRowsHTML(logs) + '</div>' +
+      stale + '<div id="logList">' + logRowsHTML(logs) + '</div>' +
       (logs.length > 6 ? '<button class="link" data-act="toggle-log">' + (logExpanded ? '收起' : '显示全部') + '</button>' : '') +
       '</section>';
 
@@ -408,6 +413,7 @@
       return;
     }
     delete document.body.dataset.gate;
+    lastRoute = r;
     renderAppbar(r);
     if (r === 'settings' && !settings && !settingsLoading) loadSettings().then(render, function () {});
     view.innerHTML = r === 'settings' ? viewSettings() : viewOverview();
@@ -612,6 +618,7 @@
 
   window.addEventListener('popstate', function () {
     if (sheetOpen) { closeSheet(true, true); return; }
+    if (route() === lastRoute) return;
     render();
   });
 

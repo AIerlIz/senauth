@@ -291,6 +291,12 @@ func (s *Store) issueSecret(userID int64, note string) (string, error) {
 	return sec, err
 }
 
+func (s *Store) bindingCount(secret string) int {
+	var n int
+	_ = s.db.QueryRow("SELECT COUNT(*) FROM bindings WHERE secret=? AND status=0", secret).Scan(&n)
+	return n
+}
+
 func (s *Store) setTokenSecret(tok, secret string) {
 	_, _ = s.db.Exec("UPDATE tokens SET secret=? WHERE token=?", secret, tok)
 }
@@ -996,9 +1002,21 @@ func (s *Server) me(r *http.Request, note *string, device *string) resp {
 	user, err := s.store.tokenUser(tok)
 	if err != nil { *note = "token invalid"; return resp{200, map[string]any{"code": 401, "msg": "token_invalid", "data": map[string]any{}}, nil, ""} }
 	if user.TokenSecret == "" {
-		if secs, _ := s.store.secrets(user.ID); len(secs) == 1 {
-			user.TokenSecret, user.TokenSecretNote = secs[0].Secret, secs[0].Note
-			s.store.setTokenSecret(tok, user.TokenSecret)
+		if secs, _ := s.store.secrets(user.ID); len(secs) > 0 {
+			var pick Secret
+			anyWithBind := false
+			for _, x := range secs { if x.Status == 0 && s.store.bindingCount(x.Secret) > 0 { anyWithBind = true; break } }
+			for _, x := range secs {
+				if x.Status != 0 { continue }
+				if anyWithBind && s.store.bindingCount(x.Secret) == 0 { continue }
+				lu := int64(0); if x.LastUsedAt != nil { lu = *x.LastUsedAt }
+				pu := int64(0); if pick.LastUsedAt != nil { pu = *pick.LastUsedAt }
+				if pick.Secret == "" || lu > pu || (lu == pu && x.CreatedAt > pick.CreatedAt) { pick = x }
+			}
+			if pick.Secret != "" {
+				user.TokenSecret, user.TokenSecretNote = pick.Secret, pick.Note
+				s.store.setTokenSecret(tok, user.TokenSecret)
+			}
 		}
 	}
 	*device = deviceLabel(user.TokenSecretNote, user.TokenSecret)
